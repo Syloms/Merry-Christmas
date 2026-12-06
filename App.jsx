@@ -59,10 +59,23 @@ function CatCanvas() {
       className="art"
       role="img"
       aria-label="ASCII art of a cat"
-      style={{ "--cols": CAT_COLS, "--rows": CAT_ROWS.length }}
     />
   );
 }
+
+// ASCII envelope (plain characters only, so it lines up on every device)
+const ENVELOPE = String.raw`.________.
+|\      /|
+| \    / |
+|  \@@/  |
+|________|`;
+
+// ASCII floor: three rows, each with its own rhythm so it doesn't look tiled
+const FLOOR = [
+  "_.-~-._".repeat(120),
+  ". ' , . ".repeat(100),
+  ", . ' . , ".repeat(90),
+].join("\n");
 
 const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -98,16 +111,16 @@ function Scene({ onReplay }) {
         </button>
       )}
 
-      <div className="ground" />
+      <pre className="ground" aria-hidden="true">{FLOOR}</pre>
 
       <div
         className="cat"
+        style={{ "--cols": CAT_COLS, "--rows": CAT_ROWS.length }}
         onAnimationEnd={(e) => e.animationName === "enter" && setPhase("stop")}
       >
-        <div className="shadow" />
         <div className="bob">
           <CatCanvas />
-          {carrying && <span className="letter carried" aria-hidden="true" />}
+          {carrying && <span className="letter carried" aria-hidden="true">{ENVELOPE}</span>}
         </div>
         {thrown && (
           <button
@@ -116,7 +129,9 @@ function Scene({ onReplay }) {
             aria-label="Open the letter"
             onClick={() => setOpen(true)}
             onAnimationEnd={(e) => e.animationName === "toss" && setPhase("landed")}
-          />
+          >
+            {ENVELOPE}
+          </button>
         )}
       </div>
 
