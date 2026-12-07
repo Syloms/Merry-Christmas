@@ -17,7 +17,7 @@ const ENVELOPE = String.raw`.________.
 |  \@@/  |
 |________|`;
 
-// ASCII snow floor: four rows, each with its own rhythm so it doesn't look tiled
+// ASCII snow floor: each row has its own rhythm so it doesn't look tiled
 const FLOOR = [
   "_.-~-._".repeat(120),
   ". * ' . ".repeat(110),
@@ -27,210 +27,318 @@ const FLOOR = [
   " .  ,   '  .  *".repeat(60),
 ].join("\n");
 
-/* ---------- Pixel-art winter waterfall (drawn once, scaled up crisp) ---------- */
-// size of one art pixel on screen
-const pixelSize = (w, h) => Math.max(2, Math.round(Math.min(w / 150, h / 260)));
+const TAU = Math.PI * 2;
+const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Stable pseudo-random number from three integers (so the forest looks the same on every resize)
 function hash(x, y, s) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 1274126177);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function noise(x, y, s = 0) {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = hash(xi, yi, s), b = hash(xi + 1, yi, s), c = hash(xi, yi + 1, s), e = hash(xi + 1, yi + 1, s);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
-}
 
-const ramp = (list) => list.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
-const RAMPS = {
-  left: ramp(["#4a2230", "#7a3030", "#a84a36", "#d06f46", "#ee9a62"]), // warm canyon wall
-  right: ramp(["#241c3e", "#3d3260", "#5b4a80", "#7d68a2", "#a08abd"]), // shadowed purple wall
-  snow: ramp(["#8fa8cc", "#b9cfe8", "#dfebf8", "#f8fcff"]),
-  falls: ramp(["#5f8fbf", "#7fb0d8", "#a3cfe9", "#c8e4f4", "#e8f5fc"]),
-  sky: ramp(["#f0b98e", "#f6d3ab", "#fbe7cf", "#f7f1e8"]),
-  water: ramp(["#3f6fa6", "#5f93c6", "#8cbce0", "#b4dbf0"]),
-  mist: ramp(["#b9d6ee", "#d9eaf7", "#f2f9ff"]),
-  wood: ramp(["#4a3040", "#6e4a46", "#92654f"]),
-};
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
-// colour at position t (0..1) of a ramp, mixing neighbours with a dot pattern (pixel-art dithering)
-const pick = (colors, t, x, y) => {
-  t = Math.min(1, Math.max(0, t)) * (colors.length - 1);
-  const i = Math.floor(t);
-  return colors[Math.min(colors.length - 1, i + (t - i > bayer(x, y) ? 1 : 0))];
-};
+/* ---------- Spinning 3D ASCII Christmas trees ----------
+   The tree design is ported from tree3d.py in alishsharma17/Ascii-Chrsitmas-Tree (MIT licence, (c) 2026 Alish Sharma):
+   layered foliage shaded with . , : ; = + * # % @, a chasing gold garland, twinkling ornaments,
+   a flickering star and a brown trunk. Here it runs on a canvas, as a forest of still trees whose lights keep moving. */
+const TR = { TILT: 0.28, CAM: 4.0, R: 0.42, TIERS: 5, ORN: 45, GARL: 4.5, PIVOT: 0.45 };
+const GREEN256 = [22, 22, 28, 28, 34, 34, 40, 46, 82, 118];
+const BROWN256 = [52, 94, 94, 130, 136];
+const ORN256 = [196, 202, 226, 21, 201, 51, 129];
+const GOLD_DIM = 136, GOLD = 220, GOLD_HOT = 230, WHITE = 231;
+const SHADE = ".,:;=+*#%@";
+const LDIR = (() => { const l = [-0.45, 0.55, 0.7], n = Math.hypot(...l); return l.map((v) => v / n); })();
+const radiusAt = (y) => (y >= 1 ? 0 : TR.R * (1 - y) * (0.62 + 0.38 * (1 - ((y * TR.TIERS) % 1))));
 
-// W x H art pixels; gy = row where the snowy ground starts
-function paintScene(ctx, W, H, gy) {
-  const img = ctx.createImageData(W, H);
-  const d = img.data;
-  const put = (x, y, c) => {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= W || y >= H) return;
-    const i = (y * W + x) * 4;
-    d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+// xterm 256-colour number -> CSS colour
+const XTERM = Array.from({ length: 256 }, (_, n) => {
+  if (n < 16) {
+    const b = [[0, 0, 0], [205, 49, 49], [13, 188, 121], [229, 229, 16], [36, 114, 200], [188, 63, 188], [17, 168, 205], [229, 229, 229],
+      [102, 102, 102], [241, 76, 76], [35, 209, 139], [245, 245, 34], [59, 142, 234], [214, 112, 214], [41, 184, 219], [255, 255, 255]][n];
+    return `rgb(${b})`;
+  }
+  if (n < 232) {
+    const k = n - 16, lv = [0, 95, 135, 175, 215, 255];
+    return `rgb(${lv[(k / 36) | 0]},${lv[((k / 6) | 0) % 6]},${lv[k % 6]})`;
+  }
+  const g = 8 + 10 * (n - 232);
+  return `rgb(${g},${g},${g})`;
+});
+
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const rect = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c); };
-  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const cx = W * (W > H ? 0.6 : 0.52), fw = Math.min(W * 0.36, H * 0.3), ft = H * 0.08;
-  // top of the snow at each column: two soft snow banks left and right
-  const gt = Array.from({ length: W }, (_, x) =>
-    gy - H * 0.05 * Math.max(0, 1 - ((x - W * 0.1) / (W * 0.27)) ** 2)
-       - H * 0.035 * Math.max(0, 1 - ((x - W * 0.93) / (W * 0.25)) ** 2) + 1.5 * noise(x * 0.2, 1, 30));
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      let c;
-      if (y >= gt[x]) {
-        // snowy ground, with a stream winding out from the waterfall
-        let t = 0.55 + 0.4 * noise(x * 0.05, y * 0.22, 20) + 0.08 * Math.sin(x * 0.11);
-        if (y - gt[x] < 2) t = 1;
-        c = hash(x, y, 5) > 0.987 ? [255, 255, 255] : pick(RAMPS.snow, t, x, y);
-        if (y >= gy) {
-          const u = (y - gy) / Math.max(1, H - gy);
-          const dx = Math.abs(x - (cx + u * W * 0.38 + 5 * Math.sin(u * 7)));
-          const hw = 3 + u * 9;
-          if (dx < hw) {
-            const ripple = noise(x * 0.25, y * 1.2, 22) > 0.78 ? 0.25 : 0;
-            c = pick(RAMPS.water, 0.5 + 0.3 * noise(x * 0.3, y * 0.9, 21) - 0.15 * (dx / hw) + ripple, x, y);
-          } else if (dx < hw + 2) c = pick(RAMPS.snow, 0.95, x, y);
-        }
-      } else {
-        const edgeL = cx - fw / 2 + (noise(y * 0.07, 3, 1) - 0.5) * 7;
-        const edgeR = cx + fw / 2 + (noise(y * 0.07, 8, 2) - 0.5) * 7;
-        if (x > edgeL && x < edgeR) {
-          if (y < ft) {
-            c = pick(RAMPS.sky, 0.25 + 0.75 * (y / ft), x, y);
-          } else {
-            // frozen waterfall: vertical streaks, darker at the sides, brighter near the mist
-            const dxn = Math.abs(x - cx) / (fw / 2);
-            let t = 0.55 + 0.5 * (noise(x * 0.8, y * 0.02, 6) - 0.5) - 0.3 * dxn ** 3 + 0.35 * smooth(gy - H * 0.25, gy, y);
-            if (noise(x * 1.2, y * 0.012, 7) > 0.78) t -= 0.22;
-            if (y < ft + 3) t = 0.95;
-            c = pick(RAMPS.falls, t, x, y);
-          }
-        } else {
-          // canyon wall: wavy rock layers, with snow lying on the ledges
-          const left = x <= edgeL;
-          const s = y + 8 * noise(x * 0.04, 9, 3);
-          const band = Math.floor(s / 10);
-          const ph = (s - band * 10) / 10;
-          let t = 0.5 + (ph < 0.22 ? 0.3 : -ph * 0.5) + 0.38 * (noise(x * 0.13, y * 0.13, 4) - 0.5) + (hash(band, 0, 2) - 0.5) * 0.2;
-          t -= 0.25 * Math.max(0, 1 - Math.abs(x - (left ? edgeL : edgeR)) / 10);
-          const snowy = (ph < 0.2 && noise(x * 0.05 + band, 11, 5) > 0.55) || y < H * 0.035 + 3 * noise(x * 0.1, 12, 6) || noise(x * 0.16, y * 0.03, 13) > 0.9;
-          c = snowy ? pick(RAMPS.snow, (left ? 0.7 : 0.5) + 0.3 * noise(x * 0.2, y * 0.2, 14), x, y) : pick(left ? RAMPS.left : RAMPS.right, t, x, y);
-        }
-        // mist where the waterfall hits the ground
-        const m = 1 - ((x - cx) / fw) ** 2 - ((y - (gy - H * 0.035)) / (H * 0.11)) ** 2;
-        if (m > 0 && m * 1.3 > bayer(x, y)) c = pick(RAMPS.mist, m * 1.5, x, y + 1);
-      }
-      put(x, y, c);
-    }
-  }
-
-  // snow-covered tree on the left
-  const tx = Math.round(W * 0.2), base = gt[tx], R = H * 0.08, ty = base - H * 0.2;
-  for (let y = Math.round(ty + R * 0.3); y <= base + 1; y++) {
-    const w = Math.round(0.5 + (y - ty) / (H * 0.09));
-    rect(tx - w, y, 2 * w + 1, 1, RAMPS.wood[0]);
-  }
-  const blobs = [[0, 0, 1], [-0.9, 0.5, 0.75], [0.9, 0.45, 0.75], [-0.1, -0.85, 0.7], [0.55, -0.7, 0.55], [-0.65, -0.55, 0.6]]
-    .map(([a, b, r]) => [tx + a * R, ty + b * R, r * R]);
-  for (let y = Math.floor(ty - 2 * R); y < ty + 2 * R; y++) {
-    for (let x = Math.floor(tx - 2 * R); x < tx + 2 * R; x++) {
-      let best = null, bd = 1;
-      for (const [bx, by, br] of blobs) {
-        const dist = Math.hypot(x - bx, y - by) / (br * (1 + 0.3 * (noise(x * 0.25, y * 0.25, 40) - 0.5)));
-        if (dist < bd) { bd = dist; best = [bx, by, br]; }
-      }
-      if (!best) continue;
-      const [bx, by, br] = best;
-      const light = -(((x - bx) / br) * 0.5 + ((y - by) / br) * 0.8);
-      put(x, y, pick(RAMPS.snow, 0.62 + 0.4 * light + 0.1 * (noise(x * 0.5, y * 0.5, 41) - 0.5), x, y));
-    }
-  }
-
-  // little bench on the left snow bank
-  const bw = Math.max(10, Math.round(Math.min(W * 0.08, H * 0.1))), k = Math.max(1, Math.round(bw / 12));
-  const bx = Math.round(W * 0.03), by = Math.round(gt[Math.min(W - 1, bx + bw)]);
-  rect(bx, by - 6 * k, bw, 2 * k, RAMPS.wood[2]);          // backrest
-  rect(bx, by - 8 * k, bw, k, RAMPS.snow[3]);              // snow on the backrest
-  rect(bx, by - 3 * k, bw, k, RAMPS.wood[1]);              // seat
-  rect(bx, by - 4 * k, bw, k, RAMPS.snow[3]);              // snow on the seat
-  rect(bx + k, by - 2 * k, k, 2 * k, RAMPS.wood[0]);       // legs
-  rect(bx + bw - 2 * k, by - 2 * k, k, 2 * k, RAMPS.wood[0]);
-
-  ctx.putImageData(img, 0, 0);
 }
 
-function Backdrop() {
+// The 3D points of one tree. Built once and shared by every tree in the forest.
+let TREE = null;
+function buildTree() {
+  const rnd = rng(7), uni = (a, b) => a + (b - a) * rnd();
+  const foliage = [], garland = [], orn = [], trunk = [];
+  const rings = 80;
+  for (let i = 0; i < rings; i++) {
+    const y = i / rings, r = radiusAt(y);
+    const count = Math.max(6, Math.floor((200 * r) / TR.R));
+    for (let k = 0; k < count; k++) {
+      const a = ((k + rnd()) / count) * TAU, rr = r * uni(0.8, 1), c = Math.cos(a), s = Math.sin(a);
+      foliage.push(rr * c, y + uni(-0.005, 0.005), rr * s, c, s, uni(-0.12, 0.12));
+    }
+  }
+  const n = 650;
+  for (let i = 0; i < n; i++) {
+    const t = i / n, y = 0.04 + t * 0.86, a = t * TR.GARL * TAU, r = radiusAt(y) * 1.06 + 0.01;
+    garland.push(r * Math.cos(a), y, r * Math.sin(a), t);
+  }
+  for (let i = 0; i < TR.ORN; i++) {
+    const y = 0.04 + (1 - Math.sqrt(rnd())) * 0.85, a = rnd() * TAU, r = radiusAt(y) * 1.04 + 0.01;
+    orn.push(r * Math.cos(a), y, r * Math.sin(a), ORN256[(rnd() * ORN256.length) | 0], uni(0, TAU), uni(1.5, 4));
+  }
+  for (let i = 0; i < 14; i++) {
+    const y = -0.14 + i * 0.01;
+    for (let k = 0; k < 40; k++) {
+      const a = (k / 40) * TAU, c = Math.cos(a), s = Math.sin(a);
+      trunk.push(0.06 * c, y, 0.06 * s, c, s);
+    }
+  }
+  return { foliage: Float32Array.from(foliage), garland: Float32Array.from(garland), orn: Float32Array.from(orn), trunk: Float32Array.from(trunk) };
+}
+
+// Put one character into a tree's grid (the nearest point wins)
+function plot(tr, c, r, z, chr, col) {
+  if (r < 0 || r >= tr.rows || c < 0 || c >= tr.cols) return;
+  const i = r * tr.cols + c;
+  if (z > tr.z[i]) { tr.z[i] = z; tr.chars[i] = chr; tr.color[i] = col; }
+}
+
+// Trees don't spin, so the trunk and foliage are projected once here; only the lights are redrawn each frame
+function prepareTree(tr) {
+  const D = TREE || (TREE = buildTree());
+  const { cols, rows } = tr, n = cols * rows;
+  tr.chars = new Array(n).fill("");
+  tr.color = new Int16Array(n);
+  tr.z = new Float32Array(n).fill(-1e9);
+  const ca = Math.cos(tr.angle), sa = Math.sin(tr.angle), ct = Math.cos(TR.TILT), st = Math.sin(TR.TILT);
+  const sx = tr.scale * tr.ratio, sy = tr.scale;
+  let pc = 0, pr = 0, pz = 0;
+  const project = (x, y, z) => {
+    const xr = x * ca - z * sa, zr = x * sa + z * ca, yp = y - TR.PIVOT;
+    const yt = yp * ct - zr * st, zt = yp * st + zr * ct, f = TR.CAM / (TR.CAM - zt);
+    pc = Math.floor(tr.cx + xr * f * sx);
+    pr = Math.floor(tr.cy - yt * f * sy);
+    pz = zt;
+  };
+  const light = (c, s, ny) => {
+    const nx = c * ca - s * sa, nz = c * sa + s * ca, nyt = ny * ct - nz * st, nzt = ny * st + nz * ct;
+    return Math.max(0, nx * LDIR[0] + nyt * LDIR[1] + nzt * LDIR[2]);
+  };
+
+  // small trees use fewer points so the density per character stays the same
+  const tStep = 5 * Math.min(tr.stride, 3), fStep = 6 * tr.stride, gStep = 4 * Math.max(1, Math.ceil(tr.stride / 2));
+  const { trunk, foliage, garland, orn } = D;
+  for (let i = 0; i < trunk.length; i += tStep) {
+    project(trunk[i], trunk[i + 1], trunk[i + 2]);
+    const b = 0.2 + 0.8 * light(trunk[i + 3], trunk[i + 4], 0);
+    plot(tr, pc, pr, pz, SHADE[(b * 9.99) | 0], BROWN256[(b * 4.99) | 0]);
+  }
+  for (let i = 0; i < foliage.length; i += fStep) {
+    project(foliage[i], foliage[i + 1], foliage[i + 2]);
+    const b = Math.min(0.999, Math.max(0, 0.15 + 0.85 * light(foliage[i + 3], foliage[i + 4], 0.33) + foliage[i + 5]));
+    plot(tr, pc, pr, pz, SHADE[(b * 10) | 0], GREEN256[(b * 10) | 0]);
+  }
+  const g = [], o = [];
+  for (let i = 0; i < garland.length; i += gStep) {
+    project(garland[i], garland[i + 1], garland[i + 2]);
+    g.push(pc, pr, pz, garland[i + 3]);
+  }
+  for (let i = 0; i < orn.length; i += 6) {
+    project(orn[i], orn[i + 1], orn[i + 2]);
+    o.push(pc, pr, pz, orn[i + 3], orn[i + 4], orn[i + 5]);
+  }
+  project(0, 1.07, 0);
+  tr.star = [pc, pr];
+  tr.garland = Float32Array.from(g);
+  tr.orn = Float32Array.from(o);
+  tr.baseChars = tr.chars.slice();
+  tr.baseColor = tr.color.slice();
+  tr.baseZ = tr.z.slice();
+}
+
+// One frame of one tree: the still part, plus the moving garland, twinkling ornaments and star. t is in seconds.
+function drawTree(ctx, tr, t, cw, ch) {
+  const { cols, rows, chars, color } = tr;
+  for (let i = 0; i < chars.length; i++) chars[i] = tr.baseChars[i];
+  color.set(tr.baseColor);
+  tr.z.set(tr.baseZ);
+
+  const g = tr.garland, o = tr.orn;
+  for (let i = 0; i < g.length; i += 4) {
+    const wave = Math.sin(g[i + 3] * 70 - t * 6);
+    if (wave > 0.8) plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, "*", GOLD_HOT);
+    else if (wave > 0.1) plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, "o", GOLD);
+    else plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, ".", GOLD_DIM);
+  }
+  for (let i = 0; i < o.length; i += 6) {
+    const tw = 0.5 + 0.5 * Math.sin(t * o[i + 5] + o[i + 4]), col = o[i + 3];
+    if (tw > 0.92) plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "●", WHITE);
+    else if (tw > 0.3) plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "●", col);
+    else plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "o", col);
+  }
+  const [sc, sr] = tr.star, flick = Math.floor(t * 4) % 2;
+  const rays = flick
+    ? [[-2, 0, "-"], [-1, 0, "-"], [1, 0, "-"], [2, 0, "-"], [0, -1, "|"]]
+    : [[-1, -1, "\\"], [1, -1, "/"], [-1, 1, "/"], [1, 1, "\\"], [0, -1, "'"]];
+  for (const [dx, dy, chr] of rays) plot(tr, sc + dx, sr + dy, 99, chr, GOLD);
+  plot(tr, sc, sr, 100, "★", flick ? 226 : WHITE);
+
+  // put the characters on the canvas
+  ctx.globalAlpha = tr.alpha;
+  let last = -1;
+  const x0 = tr.x - (cols * cw) / 2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c, chr = chars[i];
+      if (!chr) continue;
+      if (color[i] !== last) { last = color[i]; ctx.fillStyle = XTERM[last]; }
+      ctx.fillText(chr, x0 + c * cw + cw / 2, tr.by + r * ch + ch / 2);
+    }
+  }
+}
+
+// Stars and a faint dotted texture on the black sky (drawn once)
+function paintSky(g, w, gTop, font) {
+  g.font = `700 ${font}px ${MONO}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const cw = g.measureText("M").width, ch = font;
+  for (let r = 0; r * ch < gTop; r++) {
+    for (let c = 0; c * cw < w; c++) {
+      const v = hash(c, r, 1), x = c * cw + cw / 2, y = r * ch + ch / 2;
+      if (v < 0.05) { g.fillStyle = `rgba(150,170,215,${0.08 + hash(c, r, 2) * 0.1})`; g.fillText(".", x, y); }
+      else if (v > 0.993) { g.fillStyle = "rgba(255,255,255,.8)"; g.fillText(v > 0.997 ? "*" : "+", x, y); }
+    }
+  }
+  return cw;
+}
+
+// Where the trees stand: small and dim at the back, big and bright at the front.
+// On a phone (taller than wide) the trees are taller than the cat so their tops show above it.
+function layoutTrees(w, h, gTop, font, cw) {
+  const ch = font, ratio = ch / cw, wide = w > h, list = [];
+  const add = (xf, hf, off, alpha, seed) => {
+    const rows = Math.max(12, Math.floor((h * hf) / ch));
+    const scale = (rows - 5) / 1.25;
+    const cols = Math.ceil(scale * ratio) + 6;
+    const tr = {
+      x: xf * w, by: gTop + off * ch - rows * ch, cols, rows, scale, ratio, cx: cols / 2, cy: 2 + 0.67 * scale, alpha,
+      angle: (hash(seed, 3, 5) - 0.5) * 0.9, // each tree faces a slightly different way
+      stride: Math.max(1, Math.round(60 / rows)),
+    };
+    prepareTree(tr);
+    list.push(tr);
+  };
+  const row = (n, hMin, hMax, off, alpha, seed) => {
+    for (let i = 0; i < n; i++) {
+      const xf = (i + 0.5 + (hash(i, 0, seed) - 0.5) * 0.7) / n;
+      add(xf, hMin + (hMax - hMin) * hash(i, 1, seed), off, alpha, seed + i);
+    }
+  };
+  if (wide) {
+    row(clamp(Math.round(w / (ch * 18)), 3, 9), 0.22, 0.32, 2.6, 0.42, 100);
+    row(clamp(Math.round(w / (ch * 36)), 2, 5), 0.34, 0.46, 3.2, 0.7, 200);
+    add(0.1, 0.74, 3.8, 1, 300);
+    add(0.9, 0.7, 3.8, 1, 301);
+  } else {
+    row(clamp(Math.round(w / (ch * 18)), 3, 7), 0.28, 0.4, 2.6, 0.42, 100);
+    row(clamp(Math.round(w / (ch * 36)), 2, 4), 0.4, 0.52, 3.2, 0.7, 200);
+    add(0.13, 0.5, 3.8, 1, 300);
+    add(0.87, 0.46, 3.8, 1, 301);
+  }
+  return list;
+}
+
+function Forest() {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const canvas = ref.current;
-    const draw = () => {
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      if (!w || !h) return;
-      const p = pixelSize(w, h);
-      const W = Math.ceil(w / p), H = Math.ceil(h / p);
-      canvas.width = W; canvas.height = H;
-      const ground = document.querySelector(".ground");
-      paintScene(canvas.getContext("2d"), W, H, Math.round(H - (ground ? ground.offsetHeight : 0) / p));
+    const ctx = canvas.getContext("2d");
+    const still = prefersReducedMotion();
+    let w = 0, h = 0, dpr = 1, font = 12, cw = 7, sky = null, trees = [], raf = 0, lastDraw = 0;
+
+    const draw = (ms) => {
+      if (!sky) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(sky, 0, 0, w, h);
+      ctx.font = `700 ${font}px ${MONO}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const tr of trees) drawTree(ctx, tr, ms / 1000, cw, font);
+      ctx.globalAlpha = 1;
     };
-    draw();
-    const ro = new ResizeObserver(draw);
+
+    const loop = (ms) => {
+      raf = requestAnimationFrame(loop);
+      if (ms - lastDraw < (w < 600 ? 50 : 41)) return; // 24 frames a second, 20 on phones to save battery
+      lastDraw = ms;
+      draw(ms);
+    };
+
+    const setup = () => {
+      w = canvas.clientWidth; h = canvas.clientHeight;
+      if (!w || !h) return;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const off = document.createElement("canvas");
+      off.width = canvas.width; off.height = canvas.height;
+      const octx = off.getContext("2d");
+      octx.scale(dpr, dpr);
+      const ground = document.querySelector(".ground");
+      const gTop = h - (ground ? ground.offsetHeight : 0);
+      font = Math.max(9, Math.min(15, Math.round(Math.min(w / 70, h / 45))));
+      cw = paintSky(octx, w, gTop, font);
+      sky = off;
+      trees = layoutTrees(w, h, gTop, font, cw);
+      if (still) draw(2000);
+    };
+
+    setup();
+    if (!still) raf = requestAnimationFrame(loop);
+    const ro = new ResizeObserver(setup);
     ro.observe(canvas);
-    return () => ro.disconnect();
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, []);
   return <canvas ref={ref} className="backdrop" aria-hidden="true" />;
 }
 
-/* ---------- The cat, drawn as dots on a canvas ---------- */
-const TAU = Math.PI * 2;
+/* ---------- The cat, drawn entirely as braille dots on a canvas ---------- */
 // Dots of a braille character: [bit mask, column, row]
 const DOTS = [[1, 0, 0], [2, 0, 1], [4, 0, 2], [8, 1, 0], [16, 1, 1], [32, 1, 2], [64, 0, 3], [128, 1, 3]];
 // Extra canvas room (in em) so the earmuffs and scarf can stick out past the art
 const PAD = { x: 4, t: 1, b: 2.5 };
 
-// cw / ch = width and height of one braille character in pixels
-function paintCat(ctx, cw, ch) {
-  const cols = CAT_COLS, rows = CAT_ROWS.length;
-  const X = (c) => c * cw, Y = (r) => r * ch;
-  const ell = (cx, cy, rx, ry) => {
-    ctx.beginPath();
-    ctx.ellipse(X(cx), Y(cy), X(rx), Y(ry), 0, 0, TAU);
-    ctx.fill();
-  };
-  const curve = (x0, y0, cx, cy, x1, y1, color, w) => {
-    ctx.strokeStyle = color; ctx.lineWidth = w * ch; ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(X(x0), Y(y0));
-    ctx.quadraticCurveTo(X(cx), Y(cy), X(x1), Y(y1));
-    ctx.stroke();
-  };
-  const box = (x, y, w, h, r, color) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(X(x), Y(y), X(w), Y(h), Y(r)); else ctx.rect(X(x), Y(y), X(w), Y(h));
-    ctx.fill();
-  };
+let catDots = null; // Map of colour -> flat list of [x, y, x, y, ...] in character units
 
-  // 1. Read the dots, then fill the inside of the outline white (flood fill from outside)
-  const gw = cols * 2, gh = rows * 4;
+function buildCatDots() {
+  const cols = CAT_COLS, rows = CAT_ROWS.length;
+  const gw = cols * 2, gh = rows * 4; // the braille dot grid
+
+  // 1. Read the outline dots
   const solid = new Uint8Array(gw * gh);
-  const dots = [];
   CAT_ROWS.forEach((row, y) => [...row].forEach((c, x) => {
     const bits = c.codePointAt(0) - 0x2800;
     if (bits <= 0) return;
-    for (const [mask, dx, dy] of DOTS) {
-      if (!(bits & mask)) continue;
-      solid[(y * 4 + dy) * gw + x * 2 + dx] = 1;
-      dots.push([x + (dx + 0.5) / 2, y + (dy + 0.5) / 4]);
-    }
+    for (const [mask, dx, dy] of DOTS) if (bits & mask) solid[(y * 4 + dy) * gw + x * 2 + dx] = 1;
   }));
-  const wall = new Uint8Array(gw * gh); // outline, thickened so tiny gaps are closed
+
+  // 2. Flood fill from outside (outline thickened so tiny gaps are closed) to find the inside
+  const wall = new Uint8Array(gw * gh);
   for (let i = 0; i < solid.length; i++) {
     if (!solid[i]) continue;
     const x = i % gw, y = (i / gw) | 0;
@@ -249,68 +357,83 @@ function paintCat(ctx, cw, ch) {
     if (y > 0) visit(i - gw);
     if (y < gh - 1) visit(i + gw);
   }
-  // draw the inside as a tiny image and stretch it up, which gives soft, smooth edges
-  const mask = document.createElement("canvas");
-  mask.width = gw; mask.height = gh;
-  const mctx = mask.getContext("2d");
-  const img = mctx.createImageData(gw, gh);
-  for (let i = 0; i < outside.length; i++) {
-    if (outside[i]) continue;
-    img.data.set([251, 253, 255, 255], i * 4);
-  }
-  mctx.putImageData(img, 0, 0);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(mask, 0, 0, cols * cw, rows * ch);
 
-  // 2. Pink cheeks
-  ctx.fillStyle = "rgba(255, 150, 175, .75)";
-  ell(18, 16.4, 3, 1.3);
-  ell(33, 16.5, 3, 1.3);
-
-  // 3. Earmuff band over the head
-  curve(9, 9.5, 24, -4.5, 39.5, 9.5, "#2f78c4", 1.5);
-  curve(9, 9.5, 24, -4.5, 39.5, 9.5, "#5aa8ea", 1);
-
-  // 4. The line art: blue on the head patch and ears, navy everywhere else
-  const r = ch * 0.12;
-  for (const [color, top] of [["#2f86d6", true], ["#1d3557", false]]) {
-    ctx.beginPath();
-    for (const [x, y] of dots) {
-      if (y < 8.6 !== top) continue;
-      ctx.moveTo(X(x) + r, Y(y));
-      ctx.arc(X(x), Y(y), r, 0, TAU);
+  // 3. Shapes for the earmuffs, band, scarf and cheeks (in character units; one column is 0.6 of a row)
+  const curve = (x0, y0, cx, cy, x1, y1) =>
+    Array.from({ length: 81 }, (_, i) => {
+      const t = i / 80, u = 1 - t;
+      return [u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1];
+    });
+  const band = curve(9, 9.5, 24, -4.5, 39.5, 9.5);
+  const wrap = curve(11, 20.3, 24, 28.6, 37, 20);
+  const shine = curve(11, 19.6, 24, 27.4, 37, 19.3);
+  const near = (pts, x, y, hw) => {
+    for (const [px, py] of pts) {
+      const dx = (x - px) * 0.6, dy = y - py;
+      if (dx * dx + dy * dy < hw * hw) return true;
     }
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
-
-  // 5. Scarf: hanging end first, then the wrap on top of it
-  box(29.8, 22.5, 5.2, 4.8, 0.8, "#2c6fb3");
-  box(30.3, 23, 4.2, 3.8, 0.6, "#4f9fe4");
-  ctx.fillStyle = "#8ccaf5";
-  ctx.fillRect(X(30.3), Y(24.8), X(4.2), Y(0.6));
-  ctx.fillRect(X(30.3), Y(26.1), X(4.2), Y(0.6));
-  curve(11, 20.3, 24, 28.6, 37, 20, "#2c6fb3", 3);
-  curve(11, 20.3, 24, 28.6, 37, 20, "#4f9fe4", 2.4);
-  curve(11, 19.6, 24, 27.4, 37, 19.3, "#8ccaf5", 0.6);
-
-  // 6. Fluffy earmuffs
-  const muff = (cx, cy) => {
+    return false;
+  };
+  const inEll = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+  const inRect = (x, y, rx, ry, rw, rh) => x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+  const muff = (x, y, cx, cy) => {
     const rx = 3.9, ry = 2.5;
-    ctx.fillStyle = "#4f9ee3";
+    if (inEll(x, y, cx - 1, cy - 0.8, rx * 0.3, ry * 0.28)) return "#d4eafb";
+    if (inEll(x, y, cx - 0.4, cy - 0.3, rx * 0.62, ry * 0.62)) return "#8cc6f2";
+    if (inEll(x, y, cx, cy, rx * 0.9, ry * 0.9)) return "#4f9ee3";
     for (let a = 0; a < 12; a++) {
       const t = (a / 12) * TAU;
-      ell(cx + Math.cos(t) * rx * 0.88, cy + Math.sin(t) * ry * 0.88, rx * 0.32, ry * 0.32);
+      if (inEll(x, y, cx + Math.cos(t) * rx * 0.88, cy + Math.sin(t) * ry * 0.88, rx * 0.32, ry * 0.32)) return "#4f9ee3";
     }
-    ell(cx, cy, rx * 0.9, ry * 0.9);
-    ctx.fillStyle = "#8cc6f2";
-    ell(cx - 0.4, cy - 0.3, rx * 0.62, ry * 0.62);
-    ctx.fillStyle = "#d4eafb";
-    ell(cx - 1, cy - 0.8, rx * 0.3, ry * 0.28);
+    return null;
   };
-  muff(8.2, 11.6);
-  muff(40.2, 11.8);
+
+  // Colour of one dot, from the top layer down
+  const colorAt = (x, y, isOutline, isInside) => {
+    const m = muff(x, y, 8.2, 11.6) || muff(x, y, 40.2, 11.8);
+    if (m) return m;
+    if (near(shine, x, y, 0.3)) return "#8ccaf5";
+    if (near(wrap, x, y, 1.2)) return "#4f9fe4";
+    if (near(wrap, x, y, 1.5)) return "#2c6fb3";
+    if (inRect(x, y, 30.3, 24.8, 4.2, 0.6) || inRect(x, y, 30.3, 26.1, 4.2, 0.6)) return "#8ccaf5";
+    if (inRect(x, y, 30.3, 23, 4.2, 3.8)) return "#4f9fe4";
+    if (inRect(x, y, 29.8, 22.5, 5.2, 4.8)) return "#2c6fb3";
+    if (isOutline) return y < 8.6 ? "#2f86d6" : "#1d3557";
+    if (near(band, x, y, 0.5)) return "#5aa8ea";
+    if (near(band, x, y, 0.75)) return "#2f78c4";
+    if (inEll(x, y, 18, 16.4, 3, 1.3) || inEll(x, y, 33, 16.5, 3, 1.3)) return "#ffa7bd";
+    return isInside ? "#f6faff" : null;
+  };
+
+  // 4. Give every dot of the cat a colour
+  const out = new Map();
+  for (let j = 0; j < (rows + PAD.b) * 4; j++) {
+    for (let i = 0; i < gw; i++) {
+      const x = (i + 0.5) / 2, y = (j + 0.5) / 4;
+      const inArt = j < gh, idx = j * gw + i;
+      const color = colorAt(x, y, inArt && solid[idx] === 1, inArt && !outside[idx]);
+      if (!color) continue;
+      if (!out.has(color)) out.set(color, []);
+      out.get(color).push(x, y);
+    }
+  }
+  return out;
+}
+
+// cw / ch = width and height of one braille character in pixels
+function paintCat(ctx, cw, ch) {
+  if (!catDots) catDots = buildCatDots();
+  const r = ch * 0.115;
+  for (const [color, pts] of catDots) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let k = 0; k < pts.length; k += 2) {
+      const x = pts[k] * cw, y = pts[k + 1] * ch;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, TAU);
+    }
+    ctx.fill();
+  }
 }
 
 function CatCanvas() {
@@ -339,63 +462,62 @@ function CatCanvas() {
       ref={ref}
       className="art"
       role="img"
-      aria-label="ASCII art of a cat in earmuffs and a scarf"
+      aria-label="Braille art of a cat in earmuffs and a scarf"
       style={{ "--px": `${PAD.x}em`, "--pt": `${PAD.t}em`, "--pb": `${PAD.b}em` }}
     />
   );
 }
 
-/* ---------- Falling snow and fireflies, as chunky pixels ---------- */
+/* ---------- Falling snow, drawn as ASCII characters ---------- */
 function Snow() {
   const ref = useRef(null);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas.getContext("2d");
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let w = 0, h = 0, p = 2, flakes = [], flies = [], raf = 0, last = 0;
+    const still = prefersReducedMotion();
+    let w = 0, h = 0, font = 12, flakes = [], raf = 0, last = 0;
+    const GLYPH = [".", "+", "*"]; // far, middle, near
+
     const draw = (t) => {
       const dt = Math.min((t - last) / 1000 || 0, 0.05);
       last = t;
       ctx.clearRect(0, 0, w, h);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = "#fff";
-      for (const f of flakes) {
-        if (!still) {
-          f.s += dt;
-          f.y += f.v * dt;
-          f.x += Math.sin(f.s) * 10 * dt;
-          if (f.y > h + 6) { f.y = -6; f.x = Math.random() * w; }
+      for (let z = 0; z < 3; z++) {
+        ctx.font = `700 ${font * (0.8 + z * 0.5)}px ${MONO}`;
+        ctx.globalAlpha = 0.45 + z * 0.25;
+        for (const f of flakes) {
+          if (f.z !== z) continue;
+          if (!still) {
+            f.s += dt;
+            f.y += f.v * dt * (0.6 + z * 0.5);
+            f.x += Math.sin(f.s) * 12 * dt + 6 * dt;
+            if (f.y > h + 12) { f.y = -12; f.x = Math.random() * w; }
+            if (f.x > w + 12) f.x = -12;
+          }
+          ctx.fillText(GLYPH[z], f.x, f.y);
         }
-        const size = f.big ? p * 2 : p;
-        ctx.globalAlpha = f.big ? 0.95 : 0.75;
-        ctx.fillRect(Math.round(f.x / p) * p, Math.round(f.y / p) * p, size, size);
       }
-      ctx.fillStyle = "#ffd36a";
-      for (const f of flies) {
-        const pulse = (Math.sin(t / 600 + f.ph) + 1) / 2;
-        if (pulse < 0.35) continue;
-        ctx.globalAlpha = pulse;
-        ctx.fillRect(
-          Math.round((f.x + Math.sin(t / 1900 + f.ph) * p * 6) / p) * p,
-          Math.round((f.y + Math.cos(t / 2300 + f.ph) * p * 4) / p) * p, p, p);
-      }
+      ctx.globalAlpha = 1;
       if (!still) raf = requestAnimationFrame(draw);
     };
+
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = canvas.clientWidth; h = canvas.clientHeight;
-      p = pixelSize(w, h);
+      font = Math.max(10, Math.min(16, Math.round(w / 80)));
       canvas.width = w * dpr; canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const n = Math.max(50, Math.min(160, Math.round((w * h) / 9000)));
-      flakes = Array.from({ length: n }, () => ({
-        x: Math.random() * w, y: Math.random() * h, big: Math.random() < 0.25,
-        v: 18 + Math.random() * 34, s: Math.random() * TAU,
-      }));
-      flies = Array.from({ length: 14 }, () => ({
-        x: Math.random() * w, y: h * (0.45 + Math.random() * 0.4), ph: Math.random() * TAU,
-      }));
+      const n = clamp(Math.round((w * h) / 6000), 70, 240);
+      flakes = Array.from({ length: n }, () => {
+        const z = Math.random() < 0.5 ? 0 : Math.random() < 0.6 ? 1 : 2;
+        return { x: Math.random() * w, y: Math.random() * h, z, v: 22 + Math.random() * 38, s: Math.random() * TAU };
+      });
       if (still) draw(0);
     };
+
     resize();
     if (!still) raf = requestAnimationFrame(draw);
     const ro = new ResizeObserver(resize);
@@ -404,9 +526,6 @@ function Snow() {
   }, []);
   return <canvas ref={ref} className="snow" aria-hidden="true" />;
 }
-
-const prefersReducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Phases: walk -> stop -> toss -> landed. CSS animations move the story along.
 function Scene({ onReplay }) {
@@ -432,7 +551,7 @@ function Scene({ onReplay }) {
 
   return (
     <main className="stage" data-phase={phase}>
-      <Backdrop />
+      <Forest />
 
       <p className={`caption${landed ? " show" : ""}`}><span>The cat has something for you. Tap the letter.</span></p>
       {landed && (
