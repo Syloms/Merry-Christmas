@@ -169,45 +169,102 @@ function prepareTree(tr) {
   tr.baseZ = tr.z.slice();
 }
 
-// One frame of one tree: the still part, plus the moving garland, twinkling ornaments and star. t is in seconds.
-function drawTree(ctx, tr, t, cw, ch) {
-  const { cols, rows, chars, color } = tr;
-  for (let i = 0; i < chars.length; i++) chars[i] = tr.baseChars[i];
-  color.set(tr.baseColor);
-  tr.z.set(tr.baseZ);
+// Draws the sky and the still part of every tree once, into one picture, and works out which moving cells
+// (garland, ornaments, star) can really be seen, so each frame only has to redraw those few cells.
+function bakeForest(sky, trees, cw, ch, dpr, w, h) {
+  const pic = document.createElement("canvas");
+  pic.width = Math.round(w * dpr);
+  pic.height = Math.round(h * dpr);
+  const g = pic.getContext("2d");
+  g.scale(dpr, dpr);
+  g.drawImage(sky, 0, 0, w, h);
+  g.font = `700 ${ch}px ${MONO}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  trees.forEach((tr) => {
+    tr.x0 = tr.x - (tr.cols * cw) / 2;
+    g.globalAlpha = tr.alpha;
+    let last = -1;
+    for (let r = 0; r < tr.rows; r++) {
+      for (let c = 0; c < tr.cols; c++) {
+        const i = r * tr.cols + c, chr = tr.baseChars[i];
+        if (!chr) continue;
+        if (tr.baseColor[i] !== last) { last = tr.baseColor[i]; g.fillStyle = XTERM[last]; }
+        g.fillText(chr, tr.x0 + (c + 0.5) * cw, tr.by + (r + 0.5) * ch);
+      }
+    }
+  });
+  g.globalAlpha = 1;
 
+  // is this cell of tree k hidden behind a nearer tree? (trees are listed from far to near)
+  const covered = (k, c, r) => {
+    const X = trees[k].x0 + (c + 0.5) * cw, Y = trees[k].by + (r + 0.5) * ch;
+    for (let j = k + 1; j < trees.length; j++) {
+      const t = trees[j], cc = Math.floor((X - t.x0) / cw), rr = Math.floor((Y - t.by) / ch);
+      if (cc >= 0 && cc < t.cols && rr >= 0 && rr < t.rows && t.baseChars[rr * t.cols + cc]) return true;
+    }
+    return false;
+  };
+  trees.forEach((tr, k) => {
+    const inside = (c, r) => c >= 0 && c < tr.cols && r >= 0 && r < tr.rows;
+    const best = new Map(); // cell -> the garland point or ornament that is in front there
+    const offer = (c, r, z, kind, i) => {
+      if (!inside(c, r)) return;
+      const cell = r * tr.cols + c;
+      if (z <= tr.baseZ[cell]) return; // behind the leaves
+      const b = best.get(cell);
+      if (!b || z > b.z) best.set(cell, { c, r, z, kind, i, cover: !!tr.baseChars[cell] });
+    };
+    for (let i = 0; i < tr.garland.length; i += 4) offer(tr.garland[i], tr.garland[i + 1], tr.garland[i + 2] + 0.01, 0, i);
+    for (let i = 0; i < tr.orn.length; i += 6) offer(tr.orn[i], tr.orn[i + 1], tr.orn[i + 2] + 0.03, 1, i);
+    tr.dyn = [...best.values()].filter((d) => !covered(k, d.c, d.r));
+    // the star's rays flip between two shapes, so every cell either shape can use is checked
+    tr.starCells = new Map();
+    for (const [dx, dy] of [[0, 0], [-2, 0], [-1, 0], [1, 0], [2, 0], [0, -1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const c = tr.star[0] + dx, r = tr.star[1] + dy;
+      tr.starCells.set(dx + "," + dy, { ok: inside(c, r) && !covered(k, c, r), cover: inside(c, r) && !!tr.baseChars[r * tr.cols + c] });
+    }
+  });
+  return pic;
+}
+
+const SKY_BG = "#05060a";
+
+// One frame of one tree: only the moving cells are drawn (on top of the still picture). t is in seconds.
+function drawTree(ctx, tr, t, cw, ch) {
   const g = tr.garland, o = tr.orn;
-  for (let i = 0; i < g.length; i += 4) {
-    const wave = Math.sin(g[i + 3] * 70 - t * 6);
-    if (wave > 0.8) plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, "*", GOLD_HOT);
-    else if (wave > 0.1) plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, "o", GOLD);
-    else plot(tr, g[i], g[i + 1], g[i + 2] + 0.01, ".", GOLD_DIM);
-  }
-  for (let i = 0; i < o.length; i += 6) {
-    const tw = 0.5 + 0.5 * Math.sin(t * o[i + 5] + o[i + 4]), col = o[i + 3];
-    if (tw > 0.92) plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "●", WHITE);
-    else if (tw > 0.3) plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "●", col);
-    else plot(tr, o[i], o[i + 1], o[i + 2] + 0.03, "o", col);
+  const cell = (c, r, cover, chr, col) => {
+    const X = tr.x0 + (c + 0.5) * cw, Y = tr.by + (r + 0.5) * ch;
+    if (cover) { // wipe the still character underneath
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = SKY_BG;
+      ctx.fillRect(X - cw / 2 - 0.5, Y - ch / 2, cw + 1, ch);
+    }
+    ctx.globalAlpha = tr.alpha;
+    ctx.fillStyle = XTERM[col];
+    ctx.fillText(chr, X, Y);
+  };
+  for (const d of tr.dyn) {
+    let chr, col;
+    if (d.kind === 0) {
+      const wave = Math.sin(g[d.i + 3] * 70 - t * 6);
+      if (wave > 0.8) { chr = "*"; col = GOLD_HOT; } else if (wave > 0.1) { chr = "o"; col = GOLD; } else { chr = "."; col = GOLD_DIM; }
+    } else {
+      const tw = 0.5 + 0.5 * Math.sin(t * o[d.i + 5] + o[d.i + 4]);
+      if (tw > 0.92) { chr = "O"; col = WHITE; } else if (tw > 0.3) { chr = "O"; col = o[d.i + 3]; } else { chr = "o"; col = o[d.i + 3]; }
+    }
+    cell(d.c, d.r, d.cover, chr, col);
   }
   const [sc, sr] = tr.star, flick = Math.floor(t * 4) % 2;
   const rays = flick
     ? [[-2, 0, "-"], [-1, 0, "-"], [1, 0, "-"], [2, 0, "-"], [0, -1, "|"]]
     : [[-1, -1, "\\"], [1, -1, "/"], [-1, 1, "/"], [1, 1, "\\"], [0, -1, "'"]];
-  for (const [dx, dy, chr] of rays) plot(tr, sc + dx, sr + dy, 99, chr, GOLD);
-  plot(tr, sc, sr, 100, "★", flick ? 226 : WHITE);
-
-  // put the characters on the canvas
-  ctx.globalAlpha = tr.alpha;
-  let last = -1;
-  const x0 = tr.x - (cols * cw) / 2;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const i = r * cols + c, chr = chars[i];
-      if (!chr) continue;
-      if (color[i] !== last) { last = color[i]; ctx.fillStyle = XTERM[last]; }
-      ctx.fillText(chr, x0 + c * cw + cw / 2, tr.by + r * ch + ch / 2);
-    }
+  for (const [dx, dy, chr] of rays) {
+    const s = tr.starCells.get(dx + "," + dy);
+    if (s.ok) cell(sc + dx, sr + dy, s.cover, chr, GOLD);
   }
+  const s0 = tr.starCells.get("0,0");
+  if (s0.ok) cell(sc, sr, s0.cover, "*", flick ? 226 : WHITE);
 }
 
 // Stars and a faint dotted texture on the black sky (drawn once)
@@ -303,16 +360,20 @@ function Forest() {
       const gTop = h - (ground ? ground.offsetHeight : 0);
       font = Math.max(9, Math.min(15, Math.round(Math.min(w / 70, h / 45))));
       cw = paintSky(octx, w, gTop, font);
-      sky = off;
       trees = layoutTrees(w, h, gTop, font, cw);
+      sky = bakeForest(off, trees, cw, font, dpr, w, h);
       if (still) draw(2000);
     };
 
     setup();
     if (!still) raf = requestAnimationFrame(loop);
-    const ro = new ResizeObserver(setup);
+    let timer = 0;
+    const ro = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (canvas.clientWidth !== w || canvas.clientHeight !== h) setup(); }, 150);
+    });
     ro.observe(canvas);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); ro.disconnect(); };
   }, []);
   return <canvas ref={ref} className="backdrop" aria-hidden="true" />;
 }
@@ -358,15 +419,15 @@ function buildCatDots() {
     if (y < gh - 1) visit(i + gw);
   }
 
-  // 3. Shapes for the earmuffs, band, scarf and cheeks (in character units; one column is 0.6 of a row)
+  // 3. Shapes for the earmuffs, band and scarf (in character units; one column is 0.6 of a row)
   const curve = (x0, y0, cx, cy, x1, y1) =>
     Array.from({ length: 81 }, (_, i) => {
       const t = i / 80, u = 1 - t;
       return [u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1];
     });
   const band = curve(9, 9.5, 24, -4.5, 39.5, 9.5);
-  const wrap = curve(11, 20.3, 24, 28.6, 37, 20);
-  const shine = curve(11, 19.6, 24, 27.4, 37, 19.3);
+  const wrap = curve(11, 18.6, 24, 24.8, 37, 18.3);
+  const shine = curve(11, 17.9, 24, 23.6, 37, 17.6);
   const near = (pts, x, y, hw) => {
     for (const [px, py] of pts) {
       const dx = (x - px) * 0.6, dy = y - py;
@@ -395,13 +456,12 @@ function buildCatDots() {
     if (near(shine, x, y, 0.3)) return "#8ccaf5";
     if (near(wrap, x, y, 1.2)) return "#4f9fe4";
     if (near(wrap, x, y, 1.5)) return "#2c6fb3";
-    if (inRect(x, y, 30.3, 24.8, 4.2, 0.6) || inRect(x, y, 30.3, 26.1, 4.2, 0.6)) return "#8ccaf5";
-    if (inRect(x, y, 30.3, 23, 4.2, 3.8)) return "#4f9fe4";
-    if (inRect(x, y, 29.8, 22.5, 5.2, 4.8)) return "#2c6fb3";
+    if (inRect(x, y, 30.3, 21.8, 4.2, 0.6) || inRect(x, y, 30.3, 23.1, 4.2, 0.6)) return "#8ccaf5";
+    if (inRect(x, y, 30.3, 20, 4.2, 3.8)) return "#4f9fe4";
+    if (inRect(x, y, 29.8, 19.5, 5.2, 4.8)) return "#2c6fb3";
     if (isOutline) return y < 8.6 ? "#2f86d6" : "#1d3557";
     if (near(band, x, y, 0.5)) return "#5aa8ea";
     if (near(band, x, y, 0.75)) return "#2f78c4";
-    if (inEll(x, y, 18, 16.4, 3, 1.3) || inEll(x, y, 33, 16.5, 3, 1.3)) return "#ffa7bd";
     return isInside ? "#f6faff" : null;
   };
 
@@ -424,6 +484,17 @@ function buildCatDots() {
 function paintCat(ctx, cw, ch) {
   if (!catDots) catDots = buildCatDots();
   const r = ch * 0.115;
+  // a black backing behind every dot, so the trees don't show through the gaps
+  ctx.fillStyle = "#000";
+  ctx.beginPath();
+  for (const pts of catDots.values()) {
+    for (let k = 0; k < pts.length; k += 2) {
+      const x = pts[k] * cw, y = pts[k + 1] * ch;
+      ctx.moveTo(x + ch * 0.21, y);
+      ctx.arc(x, y, ch * 0.21, 0, TAU);
+    }
+  }
+  ctx.fill();
   for (const [color, pts] of catDots) {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -479,6 +550,7 @@ function Snow() {
     const GLYPH = [".", "+", "*"]; // far, middle, near
 
     const draw = (t) => {
+      if (!still && t - last < 33) { raf = requestAnimationFrame(draw); return; } // about 30 frames a second
       const dt = Math.min((t - last) / 1000 || 0, 0.05);
       last = t;
       ctx.clearRect(0, 0, w, h);
@@ -531,6 +603,8 @@ function Snow() {
 function Scene({ onReplay }) {
   const [phase, setPhase] = useState(() => (prefersReducedMotion() ? "landed" : "walk"));
   const [open, setOpen] = useState(false);
+  const letterRef = useRef(null);
+  const close = () => { setOpen(false); letterRef.current?.focus(); };
 
   useEffect(() => {
     if (phase !== "stop") return;
@@ -540,7 +614,7 @@ function Scene({ onReplay }) {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    const onKey = (e) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
@@ -573,6 +647,7 @@ function Scene({ onReplay }) {
         </div>
         {thrown && (
           <button
+            ref={letterRef}
             className="letter thrown"
             disabled={!landed}
             aria-label="Open the letter"
@@ -585,13 +660,13 @@ function Scene({ onReplay }) {
       </div>
 
       {open && (
-        <div className="card" onClick={(e) => e.target === e.currentTarget && setOpen(false)}>
+        <div className="card" onClick={(e) => e.target === e.currentTarget && close()}>
           <article className="paper" role="dialog" aria-modal="true" aria-labelledby="msg-title">
             <h1 id="msg-title">{MESSAGE.title}</h1>
             {MESSAGE.body.map((p) => (
               <p key={p}>{p}</p>
             ))}
-            <button autoFocus onClick={() => setOpen(false)}>Close</button>
+            <button autoFocus onClick={close}>Close</button>
           </article>
         </div>
       )}
