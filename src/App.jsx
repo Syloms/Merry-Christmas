@@ -10,13 +10,6 @@ const MESSAGE = {
   ],
 };
 
-// ASCII envelope (plain characters only, so it lines up on every device)
-const ENVELOPE = String.raw`.________.
-|\      /|
-| \    / |
-|  \@@/  |
-|________|`;
-
 // ASCII snow floor: each row has its own rhythm so it doesn't look tiled
 const FLOOR = [
   "_.-~-._".repeat(120),
@@ -419,6 +412,18 @@ function buildCatDots() {
     if (y < gh - 1) visit(i + gw);
   }
 
+  // The outline was thickened above, so the rim just outside it is not part of the cat: mark it as outside too
+  const rim = new Uint8Array(gw * gh);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const i = y * gw + x;
+      if (!wall[i] || solid[i]) continue;
+      for (let yy = Math.max(0, y - 2); yy <= Math.min(gh - 1, y + 2) && !rim[i]; yy++)
+        for (let xx = Math.max(0, x - 2); xx <= Math.min(gw - 1, x + 2); xx++)
+          if (outside[yy * gw + xx]) { rim[i] = 1; break; }
+    }
+  }
+
   // 3. Shapes for the earmuffs, band and scarf (in character units; one column is 0.6 of a row)
   const curve = (x0, y0, cx, cy, x1, y1) =>
     Array.from({ length: 81 }, (_, i) => {
@@ -426,8 +431,6 @@ function buildCatDots() {
       return [u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1];
     });
   const band = curve(9, 9.5, 24, -4.5, 39.5, 9.5);
-  const wrap = curve(11, 18.6, 24, 24.8, 37, 18.3);
-  const shine = curve(11, 17.9, 24, 23.6, 37, 17.6);
   const near = (pts, x, y, hw) => {
     for (const [px, py] of pts) {
       const dx = (x - px) * 0.6, dy = y - py;
@@ -449,16 +452,62 @@ function buildCatDots() {
     return null;
   };
 
+  // The scarf: a band that wraps under the chin and follows the cat's own silhouette, a knot on the right,
+  // and two tails hanging from it. Each dot belongs to one layer (the highest one that covers it):
+  // 1 back tail, 2 front tail, 3 band, 4 knot. A dot on the edge of its layer gets the same navy outline as the body.
+  const sil = (i, j) => {
+    if (i < 0 || i >= gw || j < 0 || j >= gh - 4) return false;
+    const k = j * gw + i;
+    return solid[k] === 1 || (!outside[k] && !rim[k]);
+  };
+  const inPoly = (x, y, pts) => {
+    let sign = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const [ax, ay] = pts[k], [bx, by] = pts[(k + 1) % pts.length];
+      const c = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      if (c === 0) continue;
+      if (sign && Math.sign(c) !== sign) return false;
+      sign = Math.sign(c);
+    }
+    return true;
+  };
+  const BAND_H = 2.7;
+  const bandTop = (x) => { const t = clamp((x - 6) / 34, 0, 1); return 14.5 + 13 * t * (1 - t); }; // dips under the chin
+  const TAIL_A = [[28.4, 20.2], [32.0, 20.0], [32.7, 23.9], [29.0, 24.1]];
+  const TAIL_B = [[25.6, 20.5], [29.2, 20.5], [27.6, 23.0], [24.4, 22.7]];
+  const layerOf = (i, j) => {
+    const x = (i + 0.5) / 2, y = (j + 0.5) / 4;
+    if (inEll(x, y, 29.6, 19.2, 3.0, 1.7)) return 4;
+    if (x > 8.5 && x < 38.5 && y >= bandTop(x) && y <= bandTop(x) + BAND_H && sil(i, j)) return 3;
+    if (inPoly(x, y, TAIL_A)) return 2;
+    if (inPoly(x, y, TAIL_B)) return 1;
+    return 0;
+  };
+  const scarfColor = (i, j, layer) => {
+    const reach = layer === 4 ? 2 : 1; // thin outline like the body; the knot gets a slightly bolder one
+    for (let r = 1; r <= reach; r++)
+      for (const [di, dj] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (layerOf(i + di, j + dj) < layer) return "#1d3557";
+    const x = (i + 0.5) / 2, y = (j + 0.5) / 4;
+    if (layer === 4) {
+      if (inEll(x, y, 28.6, 18.7, 1.2, 0.6)) return "#d4eafb";
+      return (x - 29.6) / 3.0 + (y - 19.2) / 1.7 > 0.55 ? "#3d86cc" : "#7fc0f2";
+    }
+    if (layer === 3) {
+      const d = y - bandTop(x);
+      if (d > BAND_H - 0.6) return "#2c6fb3";
+      if (d > 1.0 && d < 1.4) return "#8ccaf5";
+      return "#4f9fe4";
+    }
+    if ((y > 22.1 && y < 22.5) || (y > 23.0 && y < 23.4)) return layer === 2 ? "#d4eafb" : "#8ccaf5";
+    return layer === 2 ? "#63b0ee" : "#3a82c8";
+  };
+
   // Colour of one dot, from the top layer down
-  const colorAt = (x, y, isOutline, isInside) => {
+  const colorAt = (x, y, isOutline, isInside, i, j) => {
     const m = muff(x, y, 8.2, 11.6) || muff(x, y, 40.2, 11.8);
     if (m) return m;
-    if (near(shine, x, y, 0.3)) return "#8ccaf5";
-    if (near(wrap, x, y, 1.2)) return "#4f9fe4";
-    if (near(wrap, x, y, 1.5)) return "#2c6fb3";
-    if (inRect(x, y, 30.3, 21.8, 4.2, 0.6) || inRect(x, y, 30.3, 23.1, 4.2, 0.6)) return "#8ccaf5";
-    if (inRect(x, y, 30.3, 20, 4.2, 3.8)) return "#4f9fe4";
-    if (inRect(x, y, 29.8, 19.5, 5.2, 4.8)) return "#2c6fb3";
+    const layer = layerOf(i, j);
+    if (layer) return scarfColor(i, j, layer);
     if (isOutline) return y < 8.6 ? "#2f86d6" : "#1d3557";
     if (near(band, x, y, 0.5)) return "#5aa8ea";
     if (near(band, x, y, 0.75)) return "#2f78c4";
@@ -470,8 +519,8 @@ function buildCatDots() {
   for (let j = 0; j < (rows + PAD.b) * 4; j++) {
     for (let i = 0; i < gw; i++) {
       const x = (i + 0.5) / 2, y = (j + 0.5) / 4;
-      const inArt = j < gh, idx = j * gw + i;
-      const color = colorAt(x, y, inArt && solid[idx] === 1, inArt && !outside[idx]);
+      const inArt = j < gh - 4, idx = j * gw + i; // the last row of the art (its old feet) is left out
+      const color = colorAt(x, y, inArt && solid[idx] === 1, inArt && !outside[idx] && !rim[idx], i, j);
       if (!color) continue;
       if (!out.has(color)) out.set(color, []);
       out.get(color).push(x, y);
@@ -507,27 +556,111 @@ function paintCat(ctx, cw, ch) {
   }
 }
 
-function CatCanvas() {
+/* ---------- Walk cycle ----------
+   Read off the reference GIF: Hachiware waddles. The body rocks toward the planted foot, rises as the other
+   foot swings through, and squashes down when a foot lands. Two steps per cycle, played as stepped poses
+   (no tweening) so it reads as hand-drawn, frame by frame. Pose k of WALK_FRAMES:
+     k=0  contact  (squashed, level)      k=1  right foot lifts, rocks right
+     k=2  passing  (highest, most tilt)   k=3  right foot lands
+     k=4  contact  (squashed, level)      k=5..7  the same, mirrored for the other foot */
+const WALK_FRAMES = 8, WALK_MS = 90;
+// Centre (0 to 1 across the art) and half-width (em) of the cat's underside, read from the bottom line of the body (second to last row)
+const FOOT = (() => {
+  let lo = 1e9, hi = -1;
+  CAT_ROWS.slice(-2, -1).forEach((r) => [...r].forEach((c, x) => { if (c.codePointAt(0) > 0x2800) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }));
+  return { cx: (lo + hi + 1) / 2 / CAT_COLS, hw: ((hi - lo + 1) / 2) * 0.6 };
+})();
+const IDLE = { tilt: 0, up: 0, sx: 1, sy: 1, l: 0, r: 0 };
+function walkPose(k) {
+  const s = Math.sin((k / WALK_FRAMES) * TAU), up = Math.abs(s);
+  return { tilt: s * 0.05, up, sx: 1 + 0.025 * (1 - up), sy: 1 - 0.04 * (1 - up), l: Math.max(0, -s), r: Math.max(0, s) };
+}
+
+// A paw made of the same braille-style dots as the cat (x steps .3em, y steps .25em)
+function paw(ctx, cx, cy, em) {
+  const pts = [];
+  for (let j = -2; j <= 2; j++) for (let i = -3; i <= 3; i++) {
+    const e = (i / 3.4) ** 2 + (j / 2.4) ** 2;
+    if (e < 1) pts.push([cx + i * 0.3 * em, cy + j * 0.25 * em, e > 0.45]);
+  }
+  ctx.fillStyle = "#000";
+  ctx.beginPath();
+  for (const [x, y] of pts) { ctx.moveTo(x + em * 0.21, y); ctx.arc(x, y, em * 0.21, 0, TAU); }
+  ctx.fill();
+  for (const edge of [true, false]) {
+    ctx.fillStyle = edge ? "#1d3557" : "#f6faff";
+    ctx.beginPath();
+    for (const [x, y, e] of pts) if (e === edge) { ctx.moveTo(x + em * 0.115, y); ctx.arc(x, y, em * 0.115, 0, TAU); }
+    ctx.fill();
+  }
+}
+
+function CatCanvas({ walking }) {
   const ref = useRef(null);
+  const live = useRef({ render: null, k: -1 });
+
   useEffect(() => {
     const canvas = ref.current;
-    const draw = () => {
-      const w = canvas.offsetWidth, h = canvas.offsetHeight; // layout size, ignores the walking tilt
+    const art = document.createElement("canvas"); // the still cat, painted once, then drawn in every pose
+    let w = 0, h = 0, em = 12;
+
+    const render = (k) => {
       if (!w || !h) return;
-      const em = parseFloat(getComputedStyle(canvas).fontSize);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
       const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
-      ctx.translate(PAD.x * em, PAD.t * em);
-      paintCat(ctx, (w - 2 * PAD.x * em) / CAT_COLS, (h - (PAD.t + PAD.b) * em) / CAT_ROWS.length);
+      const dpr = canvas.width / w;
+      const pose = k < 0 ? IDLE : walkPose(k);
+      const py = h - PAD.b * em, ax = PAD.x * em, aw = w - 2 * PAD.x * em, cx = ax + aw * FOOT.cx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const bot = py - 1.4 * em; // the body's bottom line, in the art
+      // shadow stays on the ground and shrinks as the body rises
+      ctx.fillStyle = "rgba(0,0,0,.4)";
+      ctx.beginPath();
+      ctx.ellipse(cx, bot + 1.2 * em, FOOT.hw * 1.2 * em * (1 - 0.12 * pose.up), 0.45 * em * (1 - 0.2 * pose.up), 0, 0, TAU);
+      ctx.fill();
+      // feet first, so the body's bottom line overlaps them: the planted foot stays down, the swinging one lifts
+      paw(ctx, cx - FOOT.hw * 0.4 * em, bot + 0.7 * em - pose.l * 0.5 * em, em);
+      paw(ctx, cx + FOOT.hw * 0.4 * em, bot + 0.7 * em - pose.r * 0.5 * em, em);
+      // body: pivot on the feet, rise, rock, squash
+      ctx.save();
+      ctx.translate(cx, bot - pose.up * 0.35 * em);
+      ctx.rotate(pose.tilt);
+      ctx.scale(pose.sx, pose.sy);
+      ctx.translate(-cx, -bot);
+      ctx.drawImage(art, 0, 0, w, h);
+      ctx.restore();
     };
-    draw();
-    const ro = new ResizeObserver(draw);
+
+    const build = () => {
+      w = canvas.offsetWidth; h = canvas.offsetHeight; // layout size, ignores the walking tilt
+      if (!w || !h) return;
+      em = parseFloat(getComputedStyle(canvas).fontSize);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = art.width = Math.round(w * dpr);
+      canvas.height = art.height = Math.round(h * dpr);
+      const actx = art.getContext("2d");
+      actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      actx.translate(PAD.x * em, PAD.t * em);
+      paintCat(actx, (w - 2 * PAD.x * em) / CAT_COLS, (h - (PAD.t + PAD.b) * em) / CAT_ROWS.length);
+      render(live.current.k);
+    };
+
+    live.current.render = render;
+    build();
+    const ro = new ResizeObserver(build);
     ro.observe(canvas);
     return () => ro.disconnect();
   }, []);
+
+  // Step through the poses while walking; stand still (idle pose) otherwise
+  useEffect(() => {
+    const L = live.current;
+    if (!walking) { L.k = -1; L.render?.(-1); return; }
+    L.k = 0; L.render?.(0);
+    const id = setInterval(() => { L.k = (L.k + 1) % WALK_FRAMES; L.render?.(L.k); }, WALK_MS);
+    return () => clearInterval(id);
+  }, [walking]);
+
   return (
     <canvas
       ref={ref}
@@ -537,6 +670,52 @@ function CatCanvas() {
       style={{ "--px": `${PAD.x}em`, "--pt": `${PAD.t}em`, "--pb": `${PAD.b}em` }}
     />
   );
+}
+
+/* ---------- The letter, drawn as braille dots ---------- */
+const LETTER_ART = `⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠀⣶⣤⣤⣄⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⢀⣴⣿⣿⡀⢻⣿⣿⣿⣿⣿⣿⣷⣦⣤⣀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⣠⣾⣿⣿⣿⣇⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⣀⠀⠀⠀⠀
+⠀⠀⠀⠀⣴⣿⣿⣿⣿⣿⣿⠀⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠷⠆⠀⠀
+⠀⠀⠀⣼⣿⣿⡿⠟⠛⠉⣉⣀⠘⣿⣿⣿⡿⠿⠿⠟⠛⠛⠉⣉⣀⣤⣤⣶⠂⠀
+⠀⠀⣼⠟⠉⣀⣤⣶⣿⣿⣿⣿⣦⣤⣤⣤⡀⢠⣶⣶⣾⣿⣿⣿⣿⣿⣿⠃⠀⠀
+⠀⠀⢠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⠈⢿⣿⣿⣿⣿⣿⣿⣿⠃⠀⠀⠀
+⠀⠀⠀⠈⠙⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡆⠸⣿⣿⣿⣿⣿⡟⠁⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠉⠛⠻⢿⣿⣿⣿⣿⣿⣿⣿⠀⣿⣿⣿⡿⠋⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠛⠿⠿⣿⣿⡇⢻⠿⠋⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`;
+
+// Dots of the letter, cropped to its edges: { pts: [[x, y], ...], w, h } on the braille dot grid
+const letter = (() => {
+  const pts = [];
+  LETTER_ART.split("\n").forEach((row, y) => [...row].forEach((c, x) => {
+    const bits = c.codePointAt(0) - 0x2800;
+    if (bits <= 0 || bits > 255) return;
+    for (const [mask, dx, dy] of DOTS) if (bits & mask) pts.push([x * 2 + dx, y * 4 + dy]);
+  }));
+  const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+  const w = Math.max(...pts.map((p) => p[0])) - x0 + 1, h = Math.max(...pts.map((p) => p[1])) - y0 + 1;
+  return { pts: pts.map(([x, y]) => [x - x0, y - y0]), w, h };
+})();
+
+function Envelope() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const g = ref.current.getContext("2d");
+    g.fillStyle = "#ff5a4a";
+    g.beginPath();
+    for (const [x, y] of letter.pts) {
+      const px = (x + 0.5) * 12, py = (y + 0.5) * 10; // dots are 12 wide and 10 tall apart, like braille
+      g.moveTo(px + 4.6, py);
+      g.arc(px, py, 4.6, 0, TAU);
+    }
+    g.fill();
+  }, []);
+  return <canvas ref={ref} width={letter.w * 12} height={letter.h * 10} />;
 }
 
 /* ---------- Falling snow, drawn as ASCII characters ---------- */
@@ -642,8 +821,8 @@ function Scene({ onReplay }) {
         onAnimationEnd={(e) => e.animationName === "enter" && setPhase("stop")}
       >
         <div className="bob">
-          <CatCanvas />
-          {carrying && <span className="letter carried" aria-hidden="true">{ENVELOPE}</span>}
+          <CatCanvas walking={phase === "walk"} />
+          {carrying && <span className="letter carried" aria-hidden="true"><Envelope /></span>}
         </div>
         {thrown && (
           <button
@@ -654,7 +833,7 @@ function Scene({ onReplay }) {
             onClick={() => setOpen(true)}
             onAnimationEnd={(e) => e.animationName === "toss" && setPhase("landed")}
           >
-            {ENVELOPE}
+            <Envelope />
           </button>
         )}
       </div>
