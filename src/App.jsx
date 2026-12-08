@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CAT_COLS, CAT_ROWS } from "./catArt.js";
+import TreeIntro from "./TreeIntro.jsx";
 
 // ✏️ Edit your Christmas message here
 const MESSAGE = {
@@ -9,6 +10,43 @@ const MESSAGE = {
     "With love, from me and the cat.",
   ],
 };
+
+// Background music: put your file at public/music.mp3
+const music = new Audio("/music.mp3");
+music.loop = true;
+music.volume = 0.4;
+const playMusic = () => music.play().catch(() => {});
+
+function MusicButton() {
+  const [on, setOn] = useState(!music.paused);
+  useEffect(() => {
+    const sync = () => setOn(!music.paused);
+    const events = ["play", "pause", "error"];
+    events.forEach((e) => music.addEventListener(e, sync));
+    sync();
+    return () => events.forEach((e) => music.removeEventListener(e, sync));
+  }, []);
+  return (
+    <button className="replay music" onClick={() => (on ? music.pause() : playMusic())}>
+      {on ? "music off" : "music on"}
+    </button>
+  );
+}
+
+// The note shown first. Browsers only allow sound after a tap, so the button starts the music.
+function Welcome({ onEnter }) {
+  const enter = (sound) => { if (sound) playMusic(); onEnter(); };
+  return (
+    <div className="card">
+      <div className="paper" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <h1 id="welcome-title">Before you proceed</h1>
+        <p>This page has background music. Please allow the audio and turn up your volume.</p>
+        <button autoFocus onClick={() => enter(true)}>Allow audio and continue</button>
+        <button className="quiet" onClick={() => enter(false)}>Continue without music</button>
+      </div>
+    </div>
+  );
+}
 
 // ASCII snow floor: each row has its own rhythm so it doesn't look tiled
 const FLOOR = [
@@ -302,12 +340,10 @@ function layoutTrees(w, h, gTop, font, cw) {
     row(clamp(Math.round(w / (ch * 18)), 3, 9), 0.22, 0.32, 2.6, 0.42, 100);
     row(clamp(Math.round(w / (ch * 36)), 2, 5), 0.34, 0.46, 3.2, 0.7, 200);
     add(0.1, 0.74, 3.8, 1, 300);
-    add(0.9, 0.7, 3.8, 1, 301);
   } else {
     row(clamp(Math.round(w / (ch * 18)), 3, 7), 0.28, 0.4, 2.6, 0.42, 100);
     row(clamp(Math.round(w / (ch * 36)), 2, 4), 0.4, 0.52, 3.2, 0.7, 200);
     add(0.13, 0.5, 3.8, 1, 300);
-    add(0.87, 0.46, 3.8, 1, 301);
   }
   return list;
 }
@@ -430,7 +466,8 @@ function buildCatDots() {
       const t = i / 80, u = 1 - t;
       return [u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1];
     });
-  const band = curve(9, 9.5, 24, -4.5, 39.5, 9.5);
+  // The band rests on top of the head, between the ears, and ends inside the two cups
+  const band = curve(8.4, 9.4, 24.4, -1.2, 40.4, 9.4);
   const near = (pts, x, y, hw) => {
     for (const [px, py] of pts) {
       const dx = (x - px) * 0.6, dy = y - py;
@@ -440,17 +477,25 @@ function buildCatDots() {
   };
   const inEll = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
   const inRect = (x, y, rx, ry, rw, rh) => x >= rx && x < rx + rw && y >= ry && y < ry + rh;
-  const muff = (x, y, cx, cy) => {
-    const rx = 3.9, ry = 2.5;
-    if (inEll(x, y, cx - 1, cy - 0.8, rx * 0.3, ry * 0.28)) return "#d4eafb";
-    if (inEll(x, y, cx - 0.4, cy - 0.3, rx * 0.62, ry * 0.62)) return "#8cc6f2";
-    if (inEll(x, y, cx, cy, rx * 0.9, ry * 0.9)) return "#4f9ee3";
-    for (let a = 0; a < 12; a++) {
-      const t = (a / 12) * TAU;
-      if (inEll(x, y, cx + Math.cos(t) * rx * 0.88, cy + Math.sin(t) * ry * 0.88, rx * 0.32, ry * 0.32)) return "#4f9ee3";
-    }
-    return null;
+  // Earmuffs: one upright cup on each side edge of the head, clear of the eyes and blush
+  const CUPS = [[8.2, 11.2], [40.4, 11.2]];
+  const inCup = (i, j, [cx, cy]) => {
+    const dx = ((i + 0.5) / 2 - cx) / 3.3, dy = ((j + 0.5) / 4 - cy) / 3.0;
+    const fluff = 1 + 0.05 * Math.cos(11 * Math.atan2(dy, dx)); // gently scalloped edge
+    return dx * dx + dy * dy < fluff * fluff;
   };
+  const muffColor = (i, j) => {
+    const cup = CUPS.find((c) => inCup(i, j, c));
+    if (!cup) return null;
+    // same navy outline and blues as the scarf
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([di, dj]) => !inCup(i + di, j + dj, cup))) return "#1d3557";
+    const x = (i + 0.5) / 2, y = (j + 0.5) / 4, [cx, cy] = cup;
+    if (inEll(x, y, cx - 1, cy - 1.1, 0.9, 0.7)) return "#d4eafb";
+    return (x - cx) / 3.3 + (y - cy) / 3.0 > 0.5 ? "#2c6fb3" : "#4f9fe4";
+  };
+  // The ears stick up in front of the band
+  const EAR_L = [[11.5, 8.8], [11.8, 3.0], [15.0, 2.6], [19.8, 4.8], [19.0, 8.8]];
+  const EAR_R = [[30.0, 8.8], [29.2, 4.8], [34.0, 2.6], [37.4, 3.0], [37.8, 8.8]];
 
   // The scarf: a band that wraps under the chin and follows the cat's own silhouette, a knot on the right,
   // and two tails hanging from it. Each dot belongs to one layer (the highest one that covers it):
@@ -504,22 +549,24 @@ function buildCatDots() {
 
   // Colour of one dot, from the top layer down
   const colorAt = (x, y, isOutline, isInside, i, j) => {
-    const m = muff(x, y, 8.2, 11.6) || muff(x, y, 40.2, 11.8);
+    const m = muffColor(i, j);
     if (m) return m;
     const layer = layerOf(i, j);
     if (layer) return scarfColor(i, j, layer);
+    if (!inPoly(x, y, EAR_L) && !inPoly(x, y, EAR_R)) {
+      if (near(band, x, y, 0.4)) return "#4f9fe4";
+      if (near(band, x, y, 0.7)) return "#1d3557";
+    }
     if (isOutline) return y < 8.6 ? "#2f86d6" : "#1d3557";
-    if (near(band, x, y, 0.5)) return "#5aa8ea";
-    if (near(band, x, y, 0.75)) return "#2f78c4";
     return isInside ? "#f6faff" : null;
   };
 
   // 4. Give every dot of the cat a colour
   const out = new Map();
   for (let j = 0; j < (rows + PAD.b) * 4; j++) {
-    for (let i = 0; i < gw; i++) {
+    for (let i = 0; i < gw + 8; i++) { // 4 extra columns, so the right earmuff isn't cut off
       const x = (i + 0.5) / 2, y = (j + 0.5) / 4;
-      const inArt = j < gh - 4, idx = j * gw + i; // the last row of the art (its old feet) is left out
+      const inArt = i < gw && j < gh - 4, idx = j * gw + i; // the last row of the art (its old feet) is left out
       const color = colorAt(x, y, inArt && solid[idx] === 1, inArt && !outside[idx] && !rim[idx], i, j);
       if (!color) continue;
       if (!out.has(color)) out.set(color, []);
@@ -779,7 +826,8 @@ function Snow() {
 }
 
 // Phases: walk -> stop -> toss -> landed. CSS animations move the story along.
-function Scene({ onReplay }) {
+function Scene({ onReplay, replayed }) {
+  const [built, setBuilt] = useState(replayed); // the big tree comes first, then the cat
   const [phase, setPhase] = useState(() => (prefersReducedMotion() ? "landed" : "walk"));
   const [open, setOpen] = useState(false);
   const letterRef = useRef(null);
@@ -803,7 +851,7 @@ function Scene({ onReplay }) {
   const landed = phase === "landed";
 
   return (
-    <main className="stage" data-phase={phase}>
+    <main className="stage" data-phase={phase} data-built={built}>
       <Forest />
 
       <p className={`caption${landed ? " show" : ""}`}><span>The cat has something for you. Tap the letter.</span></p>
@@ -815,7 +863,10 @@ function Scene({ onReplay }) {
 
       <pre className="ground" aria-hidden="true">{FLOOR}</pre>
 
-      <div
+      <TreeIntro built={built} onBuilt={() => setBuilt(true)} />
+      {!built && <button className="replay" onClick={() => setBuilt(true)}>skip</button>}
+
+      {built && <div
         className="cat"
         style={{ "--cols": CAT_COLS, "--rows": CAT_ROWS.length }}
         onAnimationEnd={(e) => e.animationName === "enter" && setPhase("stop")}
@@ -836,7 +887,7 @@ function Scene({ onReplay }) {
             <Envelope />
           </button>
         )}
-      </div>
+      </div>}
 
       {open && (
         <div className="card" onClick={(e) => e.target === e.currentTarget && close()}>
@@ -855,9 +906,17 @@ function Scene({ onReplay }) {
 
 export default function App() {
   const [run, setRun] = useState(0);
+  const [entered, setEntered] = useState(false);
   return (
     <>
-      <Scene key={run} onReplay={() => setRun((r) => r + 1)} />
+      {entered ? (
+        <>
+          <Scene key={run} replayed={run > 0} onReplay={() => setRun((r) => r + 1)} />
+          <MusicButton />
+        </>
+      ) : (
+        <Welcome onEnter={() => setEntered(true)} />
+      )}
       <Snow />
     </>
   );

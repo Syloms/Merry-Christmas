@@ -1,4 +1,8 @@
+/* Casile Ascii by Craft Supply Co: put the font file at public/fonts/casile-ascii.otf */
+@font-face { font-family: "Casile Ascii"; src: url("/fonts/casile-ascii.otf") format("opentype"); font-display: swap; }
+
 :root {
+  --text: "Casile Ascii", Caveat, "Segoe Script", cursive;
   --fade: 2s;   /* how long the background takes to fade in */
   --intro: 2.2s; /* the cat starts walking after this */
   --paper: #f6ecd6; --ink: #3a1a16; --navy: #163453;
@@ -37,7 +41,7 @@ button { font: inherit; touch-action: manipulation; }
 
 .caption {
   position: absolute; top: calc(5% + env(safe-area-inset-top, 0px)); left: 0; right: 0; margin: 0; padding: 0 1rem; text-align: center;
-  font: 700 clamp(22px, 4.4vw, 34px) Caveat, "Segoe Script", cursive; color: #fff;
+  font: 400 clamp(18px, 3.8vw, 30px) var(--text); color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
   opacity: 0; transition: opacity .6s;
 }
@@ -46,7 +50,7 @@ button { font: inherit; touch-action: manipulation; }
 
 .replay {
   position: fixed; top: calc(.4rem + env(safe-area-inset-top, 0px)); right: .5rem; z-index: 2; min-height: 44px; padding: .5rem 1rem;
-  border: 0; background: none; color: #fff; font-size: 14px; text-decoration: underline; cursor: pointer;
+  border: 0; background: none; color: #fff; font-family: var(--text); font-size: 14px; text-decoration: underline; cursor: pointer;
   text-shadow: 0 1px 6px rgba(0, 0, 0, .9);
 }
 
@@ -91,7 +95,7 @@ button { font: inherit; touch-action: manipulation; }
 }
 .paper {
   width: min(100%, 20em); max-height: 90vh; max-height: 90dvh; overflow-y: auto; padding: 1.4rem 1.6rem; background: var(--paper); color: var(--ink);
-  font: 500 clamp(22px, 5vw, 28px) / 1.35 Caveat, "Segoe Script", cursive;
+  font: 400 clamp(18px, 4.2vw, 24px) / 1.4 var(--text);
 }
 .paper h1 { margin: 0 0 .5rem; font-size: 1.5em; }
 .paper p { margin: 0 0 .8rem; }
@@ -130,3 +134,19 @@ button { font: inherit; touch-action: manipulation; }
   * { animation: none !important; transition: none !important; }
   .thrown { transform: translate(calc(-50% + var(--dx)), var(--dy)) rotate(-3deg); }
 }
+
+.music { left: .5rem; right: auto; }
+.paper .quiet { display: block; margin-top: .6rem; border: 0; padding: 0; text-decoration: underline; }
+
+/* The big tree: starts large in the middle, then zooms out to stand beside the cat */
+.hero {
+  --h: min(80vh, 150vw);
+  position: absolute; left: 50%; height: var(--h); width: calc(var(--h) * .6); transform: translateX(-50%);
+  bottom: calc(var(--gh) - 3em - var(--h) * .1); pointer-events: none;
+  transition: left 2.2s ease-in-out, height 2.2s ease-in-out, width 2.2s ease-in-out, bottom 2.2s ease-in-out;
+}
+.hero.docked { --h: 68vh; left: 78%; }
+@media (orientation: landscape) { .hero.docked { --h: 82vh; left: 82%; } }
+/* the first tree is alone; the forest and snowy ground fade in once it is built */
+.stage[data-built="false"] .backdrop, .stage[data-built="false"] .ground { animation: none; opacity: 0; }
+.music { z-index: 5; }
