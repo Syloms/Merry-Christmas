@@ -55,7 +55,7 @@ button { font: inherit; touch-action: manipulation; }
 }
 
 .cat {
-  position: absolute; left: 50%; bottom: calc(var(--gh) - 2.6em); transform: translateX(calc(-50% - 3.8em)); will-change: transform;
+  position: absolute; left: 50%; bottom: calc(var(--gh) - 2.6em); transform: translateX(calc(-50% - var(--shift, 3.8em))); will-change: transform;
   --catw: calc(var(--cols) * .6em);
   --mx: calc(var(--mxn) * 100%); --my: calc(var(--myn) * 100%);
   /* where the letter lands: just right of the cat, standing on the snow */
@@ -104,7 +104,7 @@ button { font: inherit; touch-action: manipulation; }
 }
 .paper button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
-@keyframes enter { from { transform: translateX(calc(-50% - 100vw)); } to { transform: translateX(calc(-50% - 3.8em)); } }
+@keyframes enter { from { transform: translateX(calc(-50% - 100vw)); } to { transform: translateX(calc(-50% - var(--shift, 3.8em))); } }
 @keyframes carry {
   0% { transform: translate(-50%, calc(-30% - 0.00em)) scale(.5) rotate(-8deg); }
   12.5% { transform: translate(-50%, calc(-30% - 0.42em)) scale(.5) rotate(-5.9deg); }
@@ -122,7 +122,7 @@ button { font: inherit; touch-action: manipulation; }
 @keyframes toss {
   0% { transform: translate(-50%, -30%) scale(.5) rotate(-8deg); }
   30% { transform: translate(calc(-50% + var(--dx) * .45), -3.5em) scale(.75) rotate(50deg); }
-  100% { transform: translate(calc(-50% + var(--dx)), var(--dy)) scale(1) rotate(-3deg); }
+  100% { transform: translate(calc(-50% + var(--dx)), var(--dy)) scale(var(--ls, 1)) rotate(-3deg); }
 }
 @keyframes glow {
   0%, 100% { filter: drop-shadow(0 0 0 rgba(255, 90, 70, 0)); }
@@ -150,3 +150,20 @@ button { font: inherit; touch-action: manipulation; }
 /* the first tree is alone; the forest and snowy ground fade in once it is built */
 .stage[data-built="false"] .backdrop, .stage[data-built="false"] .ground { animation: none; opacity: 0; }
 .music { z-index: 5; }
+
+.caption i { font-style: normal; }
+
+/* Phones (taller than wide): stack the scene as big tree, cat, then the letter alone on the snow */
+@media (orientation: portrait) {
+  .stage { --gh: calc(13em + var(--safe)); }
+  .cat {
+    font-size: .85em; --shift: 0em; --ls: 1.25;
+    --dx: calc(var(--catw) * (.5 - var(--mxn)));
+    --dy: calc(var(--rows) * 1em * (1 - var(--myn)) + 2.5em);
+  }
+  .hero.docked { left: 50%; }
+  .caption .long { display: none; }
+}
+@media (orientation: portrait) and (prefers-reduced-motion: reduce) {
+  .thrown { transform: translate(calc(-50% + var(--dx)), var(--dy)) scale(var(--ls)) rotate(-3deg); }
+}

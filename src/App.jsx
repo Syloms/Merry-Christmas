@@ -98,6 +98,13 @@ const XTERM = Array.from({ length: 256 }, (_, n) => {
   return `rgb(${g},${g},${g})`;
 });
 
+// Recolour the forest to match the big tree: deep emerald needles, warm gold lights, ruby and silver baubles
+Object.entries({
+  22: "#123d2b", 28: "#1a5238", 34: "#236846", 40: "#2e7d54", 46: "#398f62", 82: "#4ba272", 118: "#66b586",
+  136: "#8a6428", 220: "#d9a648", 226: "#ffb84f", 230: "#ffdea0", 231: "#ffefd0",
+  196: "#d9293b", 202: "#e8873b", 201: "#a8323f", 129: "#c9953f", 21: "#bddbe8", 51: "#d6e8f0",
+}).forEach(([n, colour]) => { XTERM[n] = colour; });
+
 function rng(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -341,9 +348,11 @@ function layoutTrees(w, h, gTop, font, cw) {
     row(clamp(Math.round(w / (ch * 36)), 2, 5), 0.34, 0.46, 3.2, 0.7, 200);
     add(0.1, 0.74, 3.8, 1, 300);
   } else {
-    row(clamp(Math.round(w / (ch * 18)), 3, 7), 0.28, 0.4, 2.6, 0.42, 100);
-    row(clamp(Math.round(w / (ch * 36)), 2, 4), 0.4, 0.52, 3.2, 0.7, 200);
-    add(0.13, 0.5, 3.8, 1, 300);
+    // phones: only a few small, faded trees at the edges, so the big tree, cat and letter have room
+    add(0.2, 0.2, 2.6, 0.3, 102);
+    add(0.83, 0.19, 2.6, 0.3, 103);
+    add(0.05, 0.27, 3.2, 0.45, 100);
+    add(0.95, 0.3, 3.2, 0.45, 101);
   }
   return list;
 }
@@ -854,14 +863,14 @@ function Scene({ onReplay, replayed }) {
     <main className="stage" data-phase={phase} data-built={built}>
       <Forest />
 
-      <p className={`caption${landed ? " show" : ""}`}><span>The cat has something for you. Tap the letter.</span></p>
+      <p className={`caption${landed ? " show" : ""}`}><span><i className="long">The cat has something for you. </i>Tap the letter.</span></p>
       {landed && (
         <button className="replay" onClick={onReplay}>
           replay
         </button>
       )}
 
-      <pre className="ground" aria-hidden="true">{FLOOR}</pre>
+      <pre className="ground" aria-hidden="true">{`${FLOOR}\n${FLOOR}`}</pre>
 
       <TreeIntro built={built} onBuilt={() => setBuilt(true)} />
       {!built && <button className="replay" onClick={() => setBuilt(true)}>skip</button>}
