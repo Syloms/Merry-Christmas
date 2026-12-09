@@ -1,13 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CAT_COLS, CAT_ROWS } from "./catArt.js";
 import TreeIntro from "./TreeIntro.jsx";
+import BouquetPopup from "./BouquetPopup.jsx";
 
 // ✏️ Edit your Christmas message here
 const MESSAGE = {
-  title: "Merry Christmas!",
+  title: "Merry Christmas",
   body: [
-    "Wishing you a warm, cozy and joyful Christmas, with good food, good people and plenty of rest.",
-    "With love, from me and the cat.",
+    "Dear friend,",
+    "I've created this website to wish you a merry Christmas as a gift to you.",
+    "For this is all I can manage currently.",
+    "It isn’t much, and I know that. But I wanted you to have something from me, even if it’s only a few quiet words and a little falling snow.",
+    "Some seasons ask more of us than we have to give, and this is one of those for me. Still, I didn’t want the day to pass without you knowing that you were thought of.",
+    "I hope the days ahead bring you rest, warmth, and the company of people who make you feel at home. I hope there’s good food, a little laughter, and at least one moment when everything goes still and feels all right.",
+    "And if this time of year feels heavy for you too, I hope this reminds you that you’re not forgotten.",
+    "I’ve also arranged some flowers for you, because a gift feels more complete with something living in it. And one more thing: would you like to take a picture together under the mistletoe?",
+    "Thank you for being part of my life. May this Christmas be gentle with you, and may the new year be kinder still.",
+    "Merry Christmas.",
   ],
 };
 
@@ -30,6 +39,114 @@ function MusicButton() {
     <button className="replay music" onClick={() => (on ? music.pause() : playMusic())}>
       {on ? "music off" : "music on"}
     </button>
+  );
+}
+
+// ---- Extras under the letter: a bouquet and a mistletoe photo booth ----
+const MIS = `<path d="M100 0V26" stroke="#c9a24a" stroke-width="2"/><path d="M100 30C80 14 70 32 88 38ZM100 30C120 14 130 32 112 38Z" fill="#c23a4e"/><path d="M98 36L90 54M102 36L110 54" stroke="#c23a4e" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="32" r="5" fill="#a52e40"/><path d="M100 38Q70 50 40 68M100 38Q130 50 160 68M100 38V84" stroke="#4a7a4f" stroke-width="3" fill="none"/><g fill="#5f9a66"><ellipse cx="38" cy="62" rx="8" ry="16" transform="rotate(-50 38 62)"/><ellipse cx="48" cy="76" rx="8" ry="16" transform="rotate(-100 48 76)"/><ellipse cx="162" cy="62" rx="8" ry="16" transform="rotate(50 162 62)"/><ellipse cx="152" cy="76" rx="8" ry="16" transform="rotate(100 152 76)"/><ellipse cx="93" cy="90" rx="8" ry="15" transform="rotate(20 93 90)"/><ellipse cx="107" cy="90" rx="8" ry="15" transform="rotate(-20 107 90)"/></g><g fill="#f7f5ee"><circle cx="100" cy="58" r="4.5"/><circle cx="94" cy="66" r="4.5"/><circle cx="106" cy="66" r="4.5"/><circle cx="74" cy="58" r="4"/><circle cx="126" cy="58" r="4"/></g>`;
+const CAPTION = "Under the mistletoe, Christmas 2026.";
+
+function Extras() {
+  const [panel, setPanel] = useState(null); // "flowers" | "booth" | null
+  const [live, setLive] = useState(false);
+  const [count, setCount] = useState("");
+  const [flash, setFlash] = useState(false);
+  const [photo, setPhoto] = useState(null);
+  const [note, setNote] = useState("");
+  const video = useRef(null), stream = useRef(null), timer = useRef(0), open = useRef(null);
+
+  const stopCam = () => {
+    clearInterval(timer.current);
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    setLive(false); setCount("");
+  };
+  useEffect(() => stopCam, []);
+
+  const startCam = async () => {
+    setNote(""); setPhoto(null);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      if (open.current !== "booth") { s.getTracks().forEach((t) => t.stop()); return; }
+      stream.current = s;
+      video.current.srcObject = s;
+      await video.current.play();
+      setLive(true);
+    } catch {
+      setNote("The camera isn’t available here, so the picture will be a drawing of the moment.");
+    }
+  };
+  const toggle = (k) => {
+    const was = open.current === k;
+    stopCam();
+    open.current = was ? null : k;
+    setPanel(open.current);
+    if (open.current === "booth") startCam();
+  };
+
+  const capture = async () => {
+    const W = 800, H = 1000, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    const bg = g.createLinearGradient(0, 0, W * 0.3, H);
+    bg.addColorStop(0, "#10263a"); bg.addColorStop(0.7, "#1f4058"); bg.addColorStop(1, "#2b5470");
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const v = video.current;
+    if (live && v.videoWidth) { // mirrored, cropped to fill the frame
+      const k = Math.max(W / v.videoWidth, H / v.videoHeight), dw = v.videoWidth * k, dh = v.videoHeight * k;
+      g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh); g.restore();
+    } else {
+      g.fillStyle = "#eaf2f7"; g.font = "italic 44px Georgia, serif"; g.textAlign = "center";
+      g.fillText("Stand close and smile.", W / 2, H * 0.62);
+    }
+    const mis = new Image();
+    mis.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="520" height="260">${MIS}</svg>`);
+    await new Promise((done) => { mis.onload = done; mis.onerror = done; });
+    g.drawImage(mis, (W - 520) / 2, -4, 520, 260);
+    g.fillStyle = "rgba(5,10,18,.55)"; g.fillRect(0, H - 96, W, 96);
+    g.fillStyle = "#f2c46d"; g.font = "italic 34px Georgia, serif"; g.textAlign = "center";
+    g.fillText(CAPTION, W / 2, H - 38);
+    setPhoto(c.toDataURL("image/png"));
+  };
+  const snap = () => {
+    if (count) return;
+    setPhoto(null);
+    let n = 3; setCount(n);
+    timer.current = setInterval(() => {
+      n -= 1;
+      if (n > 0) { setCount(n); return; }
+      clearInterval(timer.current); setCount("");
+      setFlash(true); setTimeout(() => setFlash(false), 450);
+      capture();
+    }, 900);
+  };
+
+  return (
+    <>
+      <div className="extras">
+        <button className="act" aria-expanded={panel === "flowers"} onClick={() => toggle("flowers")}>See the flowers</button>
+        <button className="act" aria-expanded={panel === "booth"} onClick={() => toggle("booth")}>Take a picture under the mistletoe</button>
+      </div>
+      {panel === "flowers" && <BouquetPopup onClose={() => toggle("flowers")} />}
+      <section className="panel" aria-label="Photo under the mistletoe" hidden={panel !== "booth"}>
+        {photo ? (
+          <>
+            <img className="photo" src={photo} alt={CAPTION} />
+            <a className="act" href={photo} download="mistletoe-christmas-2026.png">Save picture</a>
+          </>
+        ) : (
+          <div className={`shot${live ? " live" : ""}`}>
+            <video ref={video} playsInline muted />
+            {!live && <p className="scene">Stand close and smile.</p>}
+            <svg className="mis" viewBox="0 0 200 100" aria-hidden="true" dangerouslySetInnerHTML={{ __html: MIS }} />
+            <div className="count" aria-live="polite">{count}</div>
+            {flash && <div className="flash" />}
+          </div>
+        )}
+        <div><button className="act" onClick={snap} disabled={!!count}>{photo ? "Take another" : "Snap"}</button></div>
+        {note && <p className="note">{note}</p>}
+      </section>
+    </>
   );
 }
 
@@ -900,12 +1017,13 @@ function Scene({ onReplay, replayed }) {
 
       {open && (
         <div className="card" onClick={(e) => e.target === e.currentTarget && close()}>
-          <article className="paper" role="dialog" aria-modal="true" aria-labelledby="msg-title">
+          <article className="paper" role="dialog" aria-modal="true" aria-labelledby="msg-title" tabIndex={-1} ref={(el) => el && el.focus({ preventScroll: true })}>
             <h1 id="msg-title">{MESSAGE.title}</h1>
-            {MESSAGE.body.map((p) => (
-              <p key={p}>{p}</p>
+            {MESSAGE.body.map((p, i) => (
+              <p key={p} className={i === 0 ? "hi" : i === MESSAGE.body.length - 1 ? "sign" : undefined}>{p}</p>
             ))}
-            <button autoFocus onClick={close}>Close</button>
+            <Extras />
+            <button onClick={close}>Close</button>
           </article>
         </div>
       )}

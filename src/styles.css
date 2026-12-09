@@ -5,7 +5,7 @@
   --text: "Casile Ascii", Caveat, "Segoe Script", cursive;
   --fade: 2s;   /* how long the background takes to fade in */
   --intro: 2.2s; /* the cat starts walking after this */
-  --paper: #f6ecd6; --ink: #3a1a16; --navy: #163453;
+  --paper: #f6ecd6; --ink: #2b1311; --berry: #a3303c; --navy: #163453;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
 * { box-sizing: border-box; }
@@ -167,3 +167,46 @@ button { font: inherit; touch-action: manipulation; }
 @media (orientation: portrait) and (prefers-reduced-motion: reduce) {
   .thrown { transform: translate(calc(-50% + var(--dx)), var(--dy)) scale(var(--ls)) rotate(-3deg); }
 }
+
+/* Letter typography: Casile Ascii throughout, set so a decorative font stays easy on the eyes.
+   Tune --letter-size and --letter-space below if it still feels too big or too tight. */
+.paper {
+  --letter-size: clamp(17px, 4.4vw, 21px); --letter-space: .03em;
+  font: 400 var(--letter-size) / 1.7 var(--text); letter-spacing: var(--letter-space); word-spacing: .1em;
+  font-synthesis: none; font-variant-ligatures: none; text-rendering: optimizeLegibility;
+  color: #3b2420; width: min(100%, 19em); padding: 1.5rem 1.6rem 1.3rem;
+}
+.paper h1 { margin: 0 0 .9rem; font: 400 1.55em / 1.15 var(--text); letter-spacing: .02em; color: var(--berry); }
+.paper p { margin: 0 0 1.05em; }
+.paper .hi { font-size: 1.1em; color: var(--berry); }
+.paper .sign { margin-bottom: 1.3rem; font-size: 1.1em; color: var(--berry); }
+.paper button { font: 400 .85em var(--text); letter-spacing: .04em; padding: .5rem 1.1rem; }
+
+/* Extras under the letter */
+.extras { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.3rem 0 .9rem; }
+.paper .act { border: 2px solid var(--berry); border-radius: 999px; cursor: pointer; color: var(--berry); text-decoration: none; display: inline-block; font: 400 .8em var(--text); padding: .5rem 1rem; }
+.paper .act[aria-expanded="true"] { background: var(--berry); color: var(--paper); }
+.paper .act:disabled { opacity: .55; cursor: default; }
+.panel { margin: 0 0 1.1rem; text-align: center; }
+.panel[hidden] { display: none; }
+.panel .bouquet { width: min(100%, 230px); height: auto; }
+.panel p { margin: .5rem 0 0; }
+.panel .note { font-size: .8em; opacity: .8; }
+.shot, .photo { position: relative; display: block; width: min(100%, 260px); aspect-ratio: 4 / 5; margin: 0 auto .9rem; border: 1px solid rgba(0, 0, 0, .25); }
+.shot { overflow: hidden; background: linear-gradient(170deg, #10263a, #1f4058 70%, #2b5470); color: #eaf2f7; }
+.photo { object-fit: cover; }
+.shot video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
+.shot.live video { display: block; }
+.shot .scene { position: absolute; inset: auto 0 12% 0; margin: 0; padding: 0 1rem; }
+.shot .mis { position: absolute; top: -2px; left: 50%; width: 64%; height: auto; transform: translateX(-50%); }
+.shot .count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 5em; text-shadow: 0 2px 14px rgba(0, 0, 0, .6); }
+.shot .flash { position: absolute; inset: 0; background: #fff; animation: flash .45s ease-out both; }
+@keyframes flash { from { opacity: .95; } to { opacity: 0; } }
+
+/* Flowers pop-up: fills the whole screen */
+.popup { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; background: #05060a; color: #f6ecd6; animation: fade .3s both; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.bouquet-canvas { display: block; flex: 1; min-height: 0; width: 100%; }
+.popup-bar { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: .3rem 1rem 1rem; text-align: center; }
+.popup-bar p { margin: 0; max-width: 32em; font: 400 clamp(15px, 4vw, 19px) / 1.5 var(--text); letter-spacing: .03em; }
+.popup-bar button { padding: .45rem 1.4rem; border: 2px solid #d4506a; border-radius: 999px; background: none; color: #f6ecd6; font: 400 16px var(--text); cursor: pointer; }
+.popup-bar button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
