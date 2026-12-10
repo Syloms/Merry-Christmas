@@ -839,7 +839,7 @@ function CatCanvas({ walking }) {
       ref={ref}
       className="art"
       role="img"
-      aria-label="Braille art of a cat in earmuffs and a scarf"
+      aria-label="Braille art of Hachiware in earmuffs and a scarf"
       style={{ "--px": `${PAD.x}em`, "--pt": `${PAD.t}em`, "--pb": `${PAD.b}em` }}
     />
   );
@@ -980,7 +980,7 @@ function Scene({ onReplay, replayed }) {
     <main className="stage" data-phase={phase} data-built={built}>
       <Forest />
 
-      <p className={`caption${landed ? " show" : ""}`}><span><i className="long">The cat has something for you. </i>Tap the letter.</span></p>
+      <p className={`caption${landed ? " show" : ""}`}><span><i className="long">Hachiware has something for you. </i>Tap the letter.</span></p>
       {landed && (
         <button className="replay" onClick={onReplay}>
           replay
