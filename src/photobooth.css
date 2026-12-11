@@ -1,0 +1,59 @@
+/* Mistletoe photo booth: a cream page, bold condensed type, and a strip that prints out of a slot */
+.pb {
+  --ink: #161412; --paper: #f5f1e8; --head: "Arial Narrow", "Helvetica Neue", Impact, sans-serif;
+  position: fixed; inset: 0; z-index: 20; display: flex; overflow-y: auto; background: #ece7dd; color: var(--ink);
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  font: 500 16px/1.4 "Helvetica Neue", Arial, sans-serif; animation: pb-in .35s both;
+  -webkit-user-select: none; user-select: none;
+}
+.pb > * { margin: auto; }
+.pb h2 { margin: 0; font: 900 clamp(2.4rem, 11vw, 4.4rem)/.9 var(--head); text-transform: uppercase; letter-spacing: -.03em; }
+.pb p { margin: 0; }
+
+.pb-intro { display: grid; gap: 1.1rem; justify-items: start; max-width: 22rem; }
+.pb-star { font-size: 2rem; line-height: 1; }
+.pb-intro p { max-width: 18rem; }
+.pb-note { font-size: .85rem; color: #8a1f2e; max-width: 18rem; }
+
+.pb-btns { display: flex; flex-wrap: wrap; gap: .6rem; }
+.pb-btn {
+  min-height: 44px; padding: .65rem 1.4rem; border: 2px solid var(--ink); border-radius: 999px; background: var(--ink); color: var(--paper);
+  font: 900 .8rem var(--head); letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+}
+.pb-btn.ghost { background: none; color: var(--ink); }
+.pb-btn:focus-visible, .pb-link:focus-visible { outline: 3px solid #a3303c; outline-offset: 3px; }
+.pb-link { border: 0; background: none; padding: .6rem 0; color: var(--ink); font-size: .85rem; text-decoration: underline; cursor: pointer; justify-self: start; }
+
+/* shooting */
+.pb-shoot { display: grid; gap: .6rem; justify-items: center; width: min(100%, 34rem); text-align: center; }
+.pb-step { font: 900 .85rem var(--head); letter-spacing: .12em; text-transform: uppercase; }
+.pb-pose { font-size: clamp(1.8rem, 7vw, 3rem); min-height: 2em; display: flex; align-items: center; }
+.pb-view {
+  position: relative; width: 100%; aspect-ratio: 640 / 420; overflow: hidden; background: #111; border: 8px solid var(--paper);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .3); display: grid; grid-template-columns: repeat(var(--n, 1), 1fr);
+}
+.pb-view img, .pb-view video { width: 100%; height: 100%; min-width: 0; object-fit: cover; filter: grayscale(1) contrast(1.15); }
+.pb-view video { transform: scaleX(-1); }
+.pb-mis { position: absolute; top: -2px; left: 50%; width: 38%; transform: translateX(-50%); pointer-events: none; }
+.pb-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 900 7rem var(--head); text-shadow: 0 2px 18px rgba(0, 0, 0, .6); pointer-events: none; }
+.pb-flash { position: absolute; inset: 0; background: #fff; animation: pb-flash .4s ease-out both; }
+.pb-thumbs { display: flex; gap: .5rem; }
+.pb-thumbs span { width: 4.2rem; aspect-ratio: 640 / 420; background: rgba(0, 0, 0, .12); border: 2px solid transparent; }
+.pb-thumbs span.on { border-color: var(--ink); }
+.pb-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* printing: the strip slides down out of the slot, onto the tray */
+.pb-out { --sh: min(60vh, 520px); display: flex; flex-wrap: wrap; gap: 2rem 3rem; align-items: center; justify-content: center; }
+.pb-rail { display: flex; flex-direction: column; align-items: center; }
+.pb-slot { width: calc(var(--sh) * .46); height: 1rem; border-radius: 6px; background: linear-gradient(#555, #161412); box-shadow: 0 3px 8px rgba(0, 0, 0, .4); position: relative; z-index: 2; }
+.pb-win { height: calc(var(--sh) + 1rem); padding: 0 1rem 1rem; margin-top: -2px; overflow: hidden; }
+.pb-strip { display: block; height: var(--sh); width: auto; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); animation: pb-print 4.2s cubic-bezier(.3, .2, .2, 1) both; }
+.pb-tray { width: calc(var(--sh) * .54); height: 1rem; margin-top: -.6rem; border-radius: 4px; background: linear-gradient(#ececec, #a4a4a4 60%, #6e6e6e); box-shadow: 0 4px 10px rgba(0, 0, 0, .3); position: relative; z-index: 2; }
+.pb-side { display: grid; gap: .8rem; justify-items: start; visibility: hidden; opacity: 0; transition: opacity .6s; }
+.pb-side.show { visibility: visible; opacity: 1; }
+.pb-side h2 { font-size: clamp(2rem, 8vw, 3.2rem); margin-bottom: .4rem; }
+.pb-side .pb-btn { min-width: 12rem; }
+
+@keyframes pb-in { from { opacity: 0; } }
+@keyframes pb-flash { from { opacity: .95; } to { opacity: 0; } }
+@keyframes pb-print { from { transform: translateY(-101%); } }
