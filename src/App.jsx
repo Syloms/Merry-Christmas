@@ -7,7 +7,7 @@ import BouquetPopup from "./BouquetPopup.jsx";
 const MESSAGE = {
   title: "Merry Christmas",
   body: [
-    "Dear friend,",
+    "Hi Chin,",
     "I've created this website to wish you a merry Christmas as a gift to you.",
     "For this is all I can manage currently.",
     "It isn’t much, and I know that. But I wanted you to have something from me, even if it’s only a few quiet words and a little falling snow.",

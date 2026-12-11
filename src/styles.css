@@ -234,3 +234,16 @@ button { font: inherit; touch-action: manipulation; }
 .popup-note.show { opacity: 1; }
 @keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(.94); } }
 @keyframes card-tint { from { background: #0c2c1e; } }
+/* Phones: Casile Ascii is built from fine dots, which wash out on a small, sharp screen.
+   Darker ink, a hair of outline to join the dots up, and slightly larger type. Desktop is unchanged. */
+@media (max-width: 700px), (orientation: portrait) {
+  .paper {
+    --letter-size: clamp(19px, 5.1vw, 23px); --letter-space: .035em;
+    color: #1c0a08; -webkit-text-stroke: .6px #1c0a08; paint-order: stroke fill; line-height: 1.75;
+  }
+  .paper h1, .paper .hi, .paper .sign { color: #861a2b; -webkit-text-stroke: .7px #861a2b; }
+  .paper .act, .paper button { -webkit-text-stroke: .35px currentColor; }
+  .paper .act[aria-expanded="true"] { -webkit-text-stroke: .35px var(--paper); }
+  .caption, .replay, .music { -webkit-text-stroke: .35px currentColor; }
+  .popup-note { -webkit-text-stroke: 0; }
+}

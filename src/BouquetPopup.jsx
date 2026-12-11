@@ -1,4 +1,5 @@
 // A pixel-art bouquet (bouquetImage.js) whose flowers open one by one, then a puff of glitter and the words "for / chin <3".
+// The words arrive like in the preview video: pixels drift down from the stems, settle into dotted letters, fill in, then sharpen into serif type.
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import BOUQUET from "./bouquetImage.js";
@@ -6,7 +7,8 @@ import BOUQUET from "./bouquetImage.js";
 const FPS = 24, TAU = Math.PI * 2;
 const SMALL = "for", BIG = "chin <3"; // ✏️ the words under the bouquet
 // seconds from opening: flowers start to bloom, glitter puff, words appear, note appears
-const T = { bloom: 0.4, puff: 7.0, words: 8.0, note: 10.5 };
+const T = { bloom: 0.4, puff: 7.0, words: 8.0, note: 11.0 };
+const WORDS = { size: [0.062, 0.118], y: [0.76, 0.835] }; // text sizes (of the card width) and heights (of the card height)
 const SERIF = '"Playfair Display", "DM Serif Display", "Libre Caslon Text", Georgia, "Times New Roman", serif';
 const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 const PIXELS_ACROSS = 210; // how many art pixels fit across the card: raise it for finer detail (it costs speed)
@@ -30,19 +32,18 @@ const ramp = (hexes, n = 10) => {
     return [0, 1, 2].map((j) => Math.round(s[k][j] + (s[k + 1][j] - s[k][j]) * f));
   });
 };
-const PAL = { pink: ramp(["#8c3d62", "#c46b93", "#e79ab9", "#f6c3d6", "#fde3ee", "#fff4f8"]) };
-const SPARK = ["#ffffff", "#ffd6ea", "#ff9ccb", "#ffe9a8"].map(rgb);
+const PAL = { pink: ramp(["#6b2a38", "#a8515c", "#d99a8a", "#f0c9a6", "#f8e3c8", "#fff4e6"]) };
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const SPARK = ["#ffffff", "#ffe3c4", "#e9a98f", "#ffe9a8"].map(rgb);
 
-// ---- the picture, and where its flowers are: [x, y, radius] in the picture's own pixels (1278 x 1230) ----
-const SRC = BOUQUET, SW = 1278, SH = 1230;
+// ---- the picture, and where its flowers are: [x, y, radius] in the picture's own pixels (800 x 875) ----
+const SRC = BOUQUET, SW = 800, SH = 875;
 const FLOWERS = [
-  [696, 217, 171], [411, 245, 150], [759, 536, 137], [417, 582, 148], [622, 799, 171], [947, 730, 148], // lilies
-  [331, 765, 90], [668, 400, 80], [845, 268, 90], [987, 371, 60],                                         // buds
-  [400, 354, 70], [571, 531, 85], [902, 325, 75], [925, 565, 65],                                         // roses
-  [291, 497, 65], [508, 411, 70], [748, 685, 90], [582, 331, 50], [457, 491, 45], [502, 719, 50],         // gerberas, pompoms, mums
-  [1102, 491, 65], [1096, 594, 60], [850, 816, 55],                                                       // carnations
-  [519, 183, 80], [942, 183, 80], [1062, 365, 90],                                                        // snapdragons
-  [211, 300, 100], [190, 610, 110], [880, 140, 90], [840, 870, 90],                                       // sprigs
+  [410, 205, 95], [265, 380, 105], [345, 490, 80], [460, 530, 90], [685, 465, 55], [95, 365, 65],      // dark anemones
+  [470, 350, 95], [325, 285, 65], [565, 295, 55], [575, 470, 65], [210, 510, 60], [190, 330, 40],       // cream roses and carnations
+  [590, 350, 35], [295, 530, 30], [715, 265, 35], [70, 100, 45], [775, 225, 25], [660, 115, 25],        // berries and seed sprigs
+  [540, 45, 60], [735, 140, 60], [35, 270, 50], [570, 160, 55], [130, 560, 60], [640, 610, 80],         // leaves
+  [750, 450, 45], [60, 490, 40], [270, 150, 40], [755, 325, 40],
 ];
 
 function makeRenderer(canvas) {
@@ -50,6 +51,20 @@ function makeRenderer(canvas) {
   const buf = document.createElement("canvas"), bctx = buf.getContext("2d"); // the art, one canvas pixel per art pixel
   let L = null, lastT = 0, parts = [], petals = [], sprite = null;
   const pic = new Image(); pic.onload = () => { sprite = pic; L = null; }; pic.onerror = () => console.error("The bouquet picture could not be loaded"); pic.src = SRC;
+
+  // the words, one entry per pixel of the letters, on the art grid
+  const textMask = (w, h, ps, cols, rows) => {
+    const c = document.createElement("canvas"); c.width = cols; c.height = rows;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+    [["italic 400", SMALL], ["400", BIG]].forEach(([style, text], li) => {
+      g.font = `${style} ${(WORDS.size[li] * w) / ps}px ${SERIF}`;
+      g.fillText(text, w / 2 / ps, (WORDS.y[li] * h) / ps);
+    });
+    const a = g.getImageData(0, 0, cols, rows).data, xs = [], ys = [];
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) if (a[(r * cols + q) * 4 + 3] > 110) { xs.push(q); ys.push(r); }
+    return { xs, ys };
+  };
 
   const layout = (w, h) => {
     const ps = clamp(w / PIXELS_ACROSS, 1.5, 4), cols = Math.ceil(w / ps), rows = Math.ceil(h / ps);
@@ -62,19 +77,21 @@ function makeRenderer(canvas) {
     const px = tc.getImageData(0, 0, bw, bh).data;
     // flowers open from the middle of the bouquet outwards, each one growing from its own centre
     const start = FLOWERS.map(() => 0);
-    FLOWERS.map((f, k) => k).sort((a, b) => Math.hypot(FLOWERS[a][0] - 640, FLOWERS[a][1] - 520) - Math.hypot(FLOWERS[b][0] - 640, FLOWERS[b][1] - 520))
+    FLOWERS.map((f, k) => k).sort((a, b) => Math.hypot(FLOWERS[a][0] - SW * 0.5, FLOWERS[a][1] - SH * 0.42) - Math.hypot(FLOWERS[b][0] - SW * 0.5, FLOWERS[b][1] - SH * 0.42))
       .forEach((k, rank) => { start[k] = T.bloom + 1.1 + rank * 0.14; });
-    const tr = new Float32Array(bw * bh), tb = new Float32Array(bw * bh); // tb: when a pixel first appears (as a green bud); tr: when it opens
+    const zArr = new Float32Array(bw * bh), tr = new Float32Array(bw * bh), tb = new Float32Array(bw * bh); // tb: when a pixel first appears (as a green bud); tr: when it opens
     for (let r = 0; r < bh; r++) for (let c = 0; c < bw; c++) {
       const sx = ((c + 0.5) / bw) * SW, sy = ((r + 0.5) / bh) * SH;
       let best = 1e9, bk = 0;
       FLOWERS.forEach(([fx, fy, fr], k) => { const d = Math.hypot(sx - fx, sy - fy) / fr; if (d < best) { best = d; bk = k; } });
-      const first = T.bloom + 0.1 + (1.0 * Math.hypot(sx - 640, sy - 950)) / 900; // the whole bouquet appears from the bottom up, wrap and leaves first
+      const first = T.bloom + 0.1 + (1.0 * Math.hypot(sx - SW * 0.5, sy - SH * 0.77)) / (SW * 0.7); // the whole bouquet appears from the bottom up, wrap and leaves first
       tb[r * bw + c] = first;
+      const ex = (sx - SW * 0.5) / (SW * 0.44), ey = (sy - SH * 0.35) / (SH * 0.36), dome = Math.sqrt(Math.max(0, 1 - ex * ex - ey * ey));
+      zArr[r * bw + c] = Math.max(0.12, dome) + (best < 1.15 ? 0.28 * (1 - Math.min(best, 1)) : 0); // flowers stand out in front of the wrap and leaves
       tr[r * bw + c] = best < 1.15 ? start[bk] + 0.9 * Math.min(best, 1) ** 0.8 : first;
     }
     const stars = Array.from({ length: 70 }, (_, i) => [hash(i, 1, 5), hash(i, 2, 5), hash(i, 3, 5) * TAU, 0.6 + 2 * hash(i, 4, 5)]);
-    L = { w, h, ps, cols, rows, img: bctx.createImageData(cols, rows), img2: bctx.createImageData(cols, rows), bx: w / 2, by: (r0 + bh * 0.5) * ps, bw, bh, c0, r0, px, tr, tb, start, stars };
+    L = { w, h, ps, cols, rows, img: bctx.createImageData(cols, rows), img2: bctx.createImageData(cols, rows), bx: w / 2, by: (r0 + bh * 0.5) * ps, bw, bh, c0, r0, px, tr, tb, zArr, zb: new Float32Array(cols * rows), start, stars };
   };
 
   return (t, leave = 0) => {
@@ -83,7 +100,7 @@ function makeRenderer(canvas) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); L = null; }
     if (!L || L.w !== w || L.h !== h) layout(w, h);
-    const { ps, cols, rows, img, img2, bx, by, bw, bh, c0, r0, px, tr, tb, start, stars } = L;
+    const { ps, cols, rows, img, img2, bx, by, bw, bh, c0, r0, px, tr, tb, zArr, zb, start, stars } = L;
     const dt = clamp(t - lastT, 0, 0.1); lastT = t;
     const d = img.data; d.fill(0);
     const put = (c, r, col) => { if (c >= 0 && c < cols && r >= 0 && r < rows) { const i = (r * cols + c) * 4; d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255; } };
@@ -101,18 +118,26 @@ function makeRenderer(canvas) {
       if (tw > 0.2) put(Math.floor(sx * cols), Math.floor(sy * rows), tw > 0.9 ? [170, 179, 200] : [76, 86, 104]);
     }
 
-    // ---- 2. the bouquet: each pixel appears when its flower opens, glowing white-pink at first ----
+    // ---- 2. the bouquet: each pixel appears when its flower opens, glowing white-pink at first.
+    // It stays facing front and just sways gently, more at the top. ----
+    const phi = 0, cph = Math.cos(phi), sph = Math.sin(phi), swayK = clamp((t - T.bloom - 1) / 2, 0, 1), cxm = bw / 2, zScale = bw * 0.2;
+    zb.fill(-1e9);
     for (let r = 0; r < bh; r++) {
-      const row = r0 + r; if (row < 0 || row >= rows) continue;
+      const top = clamp((bh * 0.85 - r) / (bh * 0.85), 0, 1) ** 1.3 * swayK; // the stems stay put, the tops move most
       for (let c = 0; c < bw; c++) {
-        const i = r * bw + c, a = px[i * 4 + 3]; if (a < 40) continue;
-        if (t < tb[i]) continue;
-        const u = clamp((t - tr[i]) / 0.4, 0, 1), j = (row * cols + c0 + c) * 4;
-        if (u <= 0) { // not open yet: a green bud
-          d[j] = px[i * 4] * 0.3 + 58; d[j + 1] = px[i * 4 + 1] * 0.3 + 92; d[j + 2] = px[i * 4 + 2] * 0.3 + 42; d[j + 3] = 255; continue;
+        const i = r * bw + c, a = px[i * 4 + 3]; if (a < 40 || t < tb[i]) continue;
+        const u = clamp((t - tr[i]) / 0.4, 0, 1);
+        let cr, cg, cb;
+        if (u <= 0) { cr = px[i * 4] * 0.3 + 58; cg = px[i * 4 + 1] * 0.3 + 92; cb = px[i * 4 + 2] * 0.3 + 42; } // not open yet: a green bud
+        else { const k = (1 - u) * 0.8; cr = px[i * 4] + (255 - px[i * 4]) * k; cg = px[i * 4 + 1] + (255 - px[i * 4 + 1]) * k * 0.85; cb = px[i * 4 + 2] + (255 - px[i * 4 + 2]) * k * 0.9; }
+        const sx = c + top * 0.014 * bw * Math.sin(t * 1.1 + r * 0.03 + c * 0.015), sy = r + top * 0.006 * bw * Math.sin(t * 1.5 + c * 0.05);
+        const z = zArr[i] * zScale, X = (sx - cxm) * cph + z * sph, depth = z * cph - (sx - cxm) * sph;
+        const row = r0 + Math.round(sy), col = c0 + Math.round(cxm + X); if (row < 0 || row >= rows) continue;
+        for (let n = 0, wide = Math.abs(phi) > 0.2 ? 3 : 2; n < wide; n++) { // two or three cells wide, so the turn leaves no gaps
+          const cc = col + n; if (cc < 0 || cc >= cols) continue;
+          const q = row * cols + cc; if (depth <= zb[q]) continue;
+          zb[q] = depth; const j = q * 4; d[j] = cr; d[j + 1] = cg; d[j + 2] = cb; d[j + 3] = 255;
         }
-        const k = (1 - u) * 0.8;
-        d[j] = px[i * 4] + (255 - px[i * 4]) * k; d[j + 1] = px[i * 4 + 1] + (255 - px[i * 4 + 1]) * k * 0.85; d[j + 2] = px[i * 4 + 2] + (255 - px[i * 4 + 2]) * k * 0.9; d[j + 3] = 255;
       }
     }
     // a little glitter at the edge of each opening flower
@@ -124,6 +149,26 @@ function makeRenderer(canvas) {
         sparkle((c0 + ((fx + Math.cos(an) * rr) / SW) * bw) * ps, (r0 + ((fy + Math.sin(an) * rr * 0.85) / SH) * bh) * ps, m === 0 ? 1 : 0, SPARK[(m + k) & 3]);
       }
     });
+
+    // ---- the words, stage 1: pixels drift down from the stems, settle into dotted letters, then fill in ----
+    const tw = t - T.words;
+    if (tw > 0 && tw < 3.0) {
+      if (!L.tm) L.tm = textMask(w, h, ps, cols, rows);
+      const { xs, ys } = L.tm, ox = cols / 2, oy = r0 + bh * 0.96, dens = clamp((tw - 0.9) / 1.3, 0, 1);
+      for (let i = 0; i < xs.length; i++) {
+        const t0 = 0.55 * hash(i, 1, 9), ta = t0 + 0.45 + 0.5 * hash(i, 2, 9);
+        if (tw < t0) continue;
+        const tx = xs[i], ty = ys[i], tint = hash(i, 6, 9) > 0.93 ? SPARK[1 + (i % 3)] : null;
+        if (tw < ta) { // still drifting: a loose cloud that leans and spreads on its way down
+          const e = (tw - t0) / (ta - t0), sx = ox + (hash(i, 3, 9) - 0.5) * cols * 0.22, sy = oy - hash(i, 4, 9) * rows * 0.03;
+          const x = sx + (tx - sx) * easeOut(e) + Math.sin(e * Math.PI) * (hash(i, 5, 9) - 0.5) * cols * 0.12, y = sy + (ty - sy) * smooth(e);
+          put(Math.round(x), Math.round(y), tint || [255, 255, 255]);
+        } else if (dens > (BAYER[(ty & 3) * 4 + (tx & 3)] + 0.5) / 16 * 0.9 + 0.1 * (1 - dens) && ((ty & 1) === 0 || dens > 0.55)) { // dotted, with gaps between the rows
+          const shift = dens < 1 ? Math.floor((hash(ty, Math.floor(t * 10), 11) - 0.5) * 3 * (1 - dens)) : 0;
+          put(tx + shift, ty, tint || (dens < 0.8 ? [226, 226, 236] : [246, 246, 252]));
+        }
+      }
+    }
 
     // ---- 5. glitter puff, then pink petals drifting down ----
     if (t > T.puff && t < T.puff + 2.4) for (let k = 0; k < 6; k++) parts.push({ x: bx + (Math.random() - 0.5) * 0.12 * w, y: by - Math.random() * 0.1 * h, vx: (Math.random() - 0.5) * 70, vy: -(40 + Math.random() * 110), life: 1.2 + Math.random(), kind: k % 3 });
@@ -158,30 +203,17 @@ function makeRenderer(canvas) {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(buf, 0, 0, cols * ps, rows * ps);
 
-    // ---- the words: sparkles, then a glitchy fade-in, then crisp serif type ----
-    const prog = (t - T.words) / 1.8;
-    if (prog > 0) {
-      const sizes = [w * 0.062, w * 0.118], ys = [h * 0.76, h * 0.835];
+    // ---- the words, stage 2: crisp serif type sharpens in over the dots ----
+    const ca = smooth((t - T.words - 2.0) / 0.9);
+    if (ca > 0) {
+      const fade = 1 - clamp(leave * 1.2, 0, 1);
       [["italic 400", SMALL], ["400", BIG]].forEach(([style, text], li) => {
-        const size = sizes[li], y = ys[li], fade = 1 - clamp(leave * 1.2, 0, 1);
+        const size = WORDS.size[li] * w;
         ctx.font = `${style} ${size}px ${SERIF}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        const tw = ctx.measureText(text).width, hh = size * 1.4;
-        ctx.fillStyle = "#fff"; ctx.globalAlpha = fade;
-        if (prog >= 1) { ctx.shadowColor = "rgba(255,255,255,.4)"; ctx.shadowBlur = size * 0.14; ctx.fillText(text, w / 2, y); ctx.shadowBlur = 0; }
-        else for (let k = 0; k < 7; k++) { // slices of the words slide into place
-          ctx.save(); ctx.beginPath(); ctx.rect(w / 2 - tw / 2 - size, y - hh / 2 + (k * hh) / 7, tw + size * 2, hh / 7 + 1); ctx.clip();
-          ctx.globalAlpha = fade * smooth(prog * 1.4 - k * 0.04);
-          ctx.fillText(text, w / 2 + (hash(k, Math.floor(t * 18), li) - 0.5) * size * 0.4 * (1 - prog) ** 2, y);
-          ctx.restore();
-        }
-        if (prog < 1.2) { // loose glitter around the words
-          ctx.globalAlpha = 0.9 * fade;
-          for (let k = 0; k < 6; k++) {
-            const col = SPARK[k % 4], gx = w / 2 + (Math.random() - 0.5) * (tw + size), gy = y + (Math.random() - 0.5) * hh, s2 = ps * 1.3;
-            ctx.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
-            ctx.fillRect(gx - s2 * 1.5, gy - s2 / 2, s2 * 3, s2); ctx.fillRect(gx - s2 / 2, gy - s2 * 1.5, s2, s2 * 3);
-          }
-        }
+        ctx.fillStyle = "#fff"; ctx.globalAlpha = ca * fade;
+        ctx.shadowColor = "rgba(255,255,255,.4)"; ctx.shadowBlur = size * 0.14;
+        ctx.fillText(text, w / 2, WORDS.y[li] * h);
+        ctx.shadowBlur = 0;
       });
       ctx.globalAlpha = 1;
     }
@@ -222,7 +254,7 @@ export default function BouquetPopup({ onClose }) {
   return createPortal(
     <div className="popup" role="dialog" aria-modal="true" aria-label="Flowers for Chin" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="popup-card" ref={card} tabIndex={-1}>
-        <canvas ref={canvas} className="bouquet-canvas" role="img" aria-label="A wrapped bouquet of pink and white lilies, roses and other flowers blooming, with the words for Chin" />
+        <canvas ref={canvas} className="bouquet-canvas" role="img" aria-label="A wrapped bouquet of deep burgundy anemones and cream roses with autumn leaves and a silk ribbon, blooming, with the words for Chin" />
         <p className="popup-note" ref={note}>Picked just for you. I wish I could hand them over in person.</p>
         <button className="popup-x" onClick={close} aria-label="Close">&times;</button>
       </div>
