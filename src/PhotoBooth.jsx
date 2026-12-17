@@ -8,9 +8,10 @@ const POSES = ["Make half a heart with your hand", "Pucker up under the mistleto
 // one per pose. They fill the left half of every frame and the camera fills the right half.
 // If the files aren't there, the strip is a normal solo strip.
 const HALVES = [1, 2, 3, 4].map((n) => `/booth/me-${n}.jpg`);
-// Phones crop each photo to fit its half, and these say where to centre the crop on each photo of you
-// (0 = left edge, 1 = right edge) so your face and hands stay in. Computers show your photos uncropped.
-const FOCUS = [0.6, 0.5, 0.52, 0.55];
+// Your photos are portrait (864x1152). Each one fills its half of the frame at full width and is trimmed a little
+// top and bottom (centred), which keeps your head and hands in. FOCUS only matters if you swap in wider photos:
+// it says where to centre a sideways crop (0 = left edge, 1 = right edge).
+const FOCUS = [0.5, 0.5, 0.5, 0.5];
 const KEEP = "mistletoe-strip-v1"; // where her finished strip is remembered (on her own device)
 const CAPTION = "Under the mistletoe, Christmas 2026";
 
@@ -20,9 +21,10 @@ const PAPER = "#f5f1e8";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const loadImg = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 
-// One half of a frame. Computer: your photo at its original size (633x375). Phone: cropped to a taller half.
-const cellSize = (mobile) => (mobile ? { w: 432, h: 480 } : { w: 633, h: 375 });
-const frameSize = (mobile, half) => { const { w, h } = cellSize(mobile); return { W: half ? w * 2 : w, H: h }; };
+// One half of a frame. Phones, and any booth with your photos in it, use a tall half (432x480) so portrait photos fit.
+// A solo strip on a computer keeps the wide webcam shape (633x375).
+const cellSize = (tall) => (tall ? { w: 432, h: 480 } : { w: 633, h: 375 });
+const frameSize = (tall, half) => { const { w, h } = cellSize(tall); return { W: half ? w * 2 : w, H: h }; };
 
 // Draw src into the box (x, y, w, h), cropped like object-fit: cover. fx picks where the crop sits (0 to 1).
 function cover(g, src, sw, sh, x, y, w, h, mirror, fx = 0.5) {
@@ -35,14 +37,14 @@ function cover(g, src, sw, sh, x, y, w, h, mirror, fx = 0.5) {
 }
 
 // The same crop for the live preview (CSS object-position)
-function focusPos(im, fx, mobile) {
-  const { w, h } = cellSize(mobile), dw = (im.naturalWidth / im.naturalHeight) * h;
+function focusPos(im, fx, tall) {
+  const { w, h } = cellSize(tall), dw = (im.naturalWidth / im.naturalHeight) * h;
   return dw > w + 1 ? `${Math.min(1, Math.max(0, (fx * dw - w / 2) / (dw - w))) * 100}% 50%` : "50% 50%";
 }
 
 // One black and white frame: your photo on the left, the camera on the right (or the camera alone)
-function grab(video, half, mobile, fx) {
-  const { w, h } = cellSize(mobile), { W, H } = frameSize(mobile, half);
+function grab(video, half, tall, fx) {
+  const { w, h } = cellSize(tall), { W, H } = frameSize(tall, half);
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   const g = c.getContext("2d", { willReadFrequently: true });
@@ -85,6 +87,7 @@ export default function PhotoBooth({ onClose }) {
   const [note, setNote] = useState("");
   const [halves, setHalves] = useState(null);
   const [mobile] = useState(() => window.matchMedia("(pointer: coarse)").matches); // phones: cropped halves, side by side
+  const tall = mobile || !!halves; // tall halves whenever your photos are in, or on a phone
   const video = useRef(null), stream = useRef(null);
 
   const stopCam = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
@@ -126,7 +129,7 @@ export default function PhotoBooth({ onClose }) {
         for (let n = 3; n > 0; n--) { if (!alive) return; setCount(n); await sleep(850); }
         if (!alive) return;
         setCount(""); setFlash(true); setTimeout(() => setFlash(false), 350);
-        frames.push(grab(v, halves && halves[i], mobile, FOCUS[i]));
+        frames.push(grab(v, halves && halves[i], tall, FOCUS[i]));
         setThumbs(frames.map((f) => f.toDataURL("image/jpeg", 0.6)));
         await sleep(450);
       }
@@ -176,21 +179,21 @@ export default function PhotoBooth({ onClose }) {
         <div className="pb-shoot">
           <p className="pb-step">Pose {idx + 1} / {POSES.length}</p>
           <h2 className="pb-pose">{POSES[idx]}</h2>
-          <div className={`pb-view${mobile ? " mob" : ""}`} style={{ "--hr": mobile ? cellSize(true).h / (cellSize(true).w * (halves ? 2 : 1)) : (halves ? 2 : 1) * 375 / 633, "--n": halves ? 2 : 1 }}>
-            {halves && <img src={halves[idx].src} alt="" style={{ objectPosition: focusPos(halves[idx], FOCUS[idx], mobile) }} />}
+          <div className={`pb-view${tall ? " tall" : ""}`} style={{ "--hr": cellSize(tall).h / (cellSize(tall).w * (halves ? 2 : 1)), "--n": halves ? 2 : 1 }}>
+            {halves && <img src={halves[idx].src} alt="" style={{ objectPosition: focusPos(halves[idx], FOCUS[idx], tall) }} />}
             <video ref={video} playsInline muted />
             <svg className="pb-mis" viewBox="0 0 200 100" aria-hidden="true" dangerouslySetInnerHTML={{ __html: MIS }} />
             <div className="pb-count" aria-live="polite">{count}</div>
             {flash && <div className="pb-flash" />}
           </div>
-          <div className="pb-thumbs" style={{ "--tw": mobile ? "5.2rem" : "6.4rem", "--ta": `${frameSize(mobile, !!halves).W} / ${frameSize(mobile, !!halves).H}` }}>
+          <div className="pb-thumbs" style={{ "--tw": mobile ? "5.2rem" : "6.4rem", "--ta": `${frameSize(tall, !!halves).W} / ${frameSize(tall, !!halves).H}` }}>
             {POSES.map((p, i) => <span key={p} className={i === idx ? "on" : ""}>{thumbs[i] && <img src={thumbs[i]} alt="" />}</span>)}
           </div>
         </div>
       )}
 
       {(stage === "print" || stage === "done") && (
-        <div className={`pb-out${mobile ? " mob" : ""}`}>
+        <div className={`pb-out${tall ? " tall" : ""}`}>
           <div className="pb-rail">
             <div className="pb-slot" />
             <div className="pb-win"><img className="pb-strip" src={strip} alt="Your four-pose photo strip under the mistletoe" /></div>

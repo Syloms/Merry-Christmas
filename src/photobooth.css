@@ -42,9 +42,9 @@
 .pb-thumbs span.on { border-color: var(--ink); }
 .pb-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-/* phones: your photo and her camera side by side, each cropped to the same taller half */
-.pb-view.mob { grid-template-columns: repeat(var(--n, 1), 1fr); gap: 4px; }
-.pb-view.mob img, .pb-view.mob video { aspect-ratio: 432 / 480; }
+/* tall halves (phones, or your photos in): your photo and her camera side by side, each cropped to the same taller half */
+.pb-view.tall { grid-template-columns: repeat(var(--n, 1), 1fr); gap: 4px; }
+.pb-view.tall img, .pb-view.tall video { aspect-ratio: 432 / 480; }
 
 /* printing: the strip slides down out of the slot, onto the tray */
 .pb-out { --sh: min(62vh, 560px, calc((100vw - 3rem) * 1.32)); display: flex; flex-wrap: wrap; gap: 2rem 3rem; align-items: center; justify-content: center; }
@@ -58,9 +58,9 @@
 .pb-side h2 { font-size: clamp(2rem, 8vw, 3.2rem); margin-bottom: .4rem; }
 .pb-side .pb-btn { min-width: 12rem; }
 
-/* the phone strip is narrower, so its slot and tray are too */
-.pb-out.mob .pb-slot { width: calc(var(--sh) * .5); }
-.pb-out.mob .pb-tray { width: calc(var(--sh) * .6); }
+/* the tall strip is narrower, so its slot and tray are too */
+.pb-out.tall .pb-slot { width: calc(var(--sh) * .5); }
+.pb-out.tall .pb-tray { width: calc(var(--sh) * .6); }
 
 @keyframes pb-in { from { opacity: 0; } }
 @keyframes pb-flash { from { opacity: .95; } to { opacity: 0; } }
