@@ -76,6 +76,7 @@ function Welcome({ onEnter }) {
   return (
     <div className="card">
       <div className="paper" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <p style={{ margin: "0 0 .4rem", fontWeight: 700, fontSize: "1.3em" }}>HI CHIN! MY BAOBEI</p>
         <h1 id="welcome-title">Before you proceed</h1>
         <p>This page has background music. Please allow the audio and turn up your volume.</p>
         <button autoFocus onClick={() => enter(true)}>Allow audio and continue</button>
